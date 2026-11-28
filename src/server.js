@@ -8,6 +8,9 @@ import { Server } from 'socket.io';
 import QRCode from 'qrcode';
 import { createRoom } from './room.js';
 import { pickLanAddresses } from './network.js';
+import { createGame } from './game.js';
+import { createRulesStore, trial, storytellerTable } from './admin.js';
+import { validateRules } from './validate.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const isLoopback = (ip = '') => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
@@ -32,17 +35,27 @@ function listen(server, port, tries = 10) {
   });
 }
 
-export async function startServer({ port = 3000, ifaces } = {}) {
+export async function startServer({ port = 3000, ifaces, rulesFile } = {}) {
   const app = express();
   const server = http.createServer(app);
   const io = new Server(server);
   const room = createRoom();
+  const store = createRulesStore({ file: rulesFile });
+  const game = createGame({ room, rules: store.current() });
+  const adminCode = String(Math.floor(1000 + Math.random() * 9000));
+  const admins = new Set();
+  const playerSocket = new Map(); // playerId -> socket
   const hostKey = randomBytes(8).toString('hex');
   const pending = new Map(); // requestId -> { socket, playerId, name }
   const hosts = new Set();
   const socketPlayer = new Map(); // socket.id -> playerId
 
-  const broadcast = () => io.emit('state', room.state());
+  const fullState = () => ({ ...room.state(), game: game.publicState() });
+  const sendMine = (playerId) => playerSocket.get(playerId)?.emit('mine', game.playerView(playerId).mine);
+  const broadcast = () => {
+    io.emit('state', fullState());
+    for (const id of playerSocket.keys()) sendMine(id);
+  };
   const addresses = () => pickLanAddresses(ifaces);
 
   app.use(express.static(PUBLIC, { index: false }));
@@ -62,18 +75,88 @@ export async function startServer({ port = 3000, ifaces } = {}) {
 
   const accept = (socket, player) => {
     socketPlayer.set(socket.id, player.id);
+    playerSocket.set(player.id, socket);
+    socket.emit('rules', store.current());
     socket.emit('joined', { id: player.id, name: player.name, token: player.token });
     broadcast();
   };
 
   io.on('connection', (socket) => {
-    socket.emit('state', room.state());
+    socket.emit('state', fullState());
+    socket.emit('rules', store.current());
 
     socket.on('hostHello', ({ key } = {}) => {
       if (key === hostKey) hosts.add(socket.id);
     });
 
+    const isHost = () => hosts.has(socket.id);
+    const isAdmin = () => admins.has(socket.id);
+    const guard = (ok, fn) => (payload = {}, ack = () => {}) =>
+      (ok() ? fn(payload, ack) : ack({ ok: false, error: 'forbidden' }));
+
+    socket.on('advance', guard(isHost, ({ action }, ack) => {
+      const r = action === 'start' ? game.start() : game.advance(action);
+      if (r.ok) broadcast();
+      ack(r);
+    }));
+    socket.on('reveal', guard(isHost, ({ force }, ack) => {
+      const r = game.reveal({ force: !!force });
+      if (r.ok) broadcast();
+      ack(r);
+    }));
+    socket.on('reorder', guard(isHost, ({ ids }, ack) => {
+      if (game.publicState().phase !== 'lobby') return ack({ ok: false, error: 'wrongPhase' });
+      const r = room.reorder(Array.isArray(ids) ? ids : []);
+      if (r.ok) broadcast();
+      ack(r);
+    }));
+
+    socket.on('submit', (payload = {}, ack = () => {}) => {
+      const playerId = socketPlayer.get(socket.id);
+      if (!playerId) return ack({ ok: false, error: 'notJoined' });
+      const r = game.submit(playerId, payload);
+      if (r.ok) {
+        for (const c of r.conflicts) {
+          for (const id of c.players) playerSocket.get(id)?.emit('conflict', { cardNo: c.cardNo });
+        }
+        broadcast();
+      }
+      ack(r);
+    });
+
+    socket.on('adminLogin', ({ code } = {}, ack = () => {}) => {
+      if (code !== adminCode) return ack({ ok: false, error: 'badCode' });
+      admins.add(socket.id);
+      ack({ ok: true });
+    });
+    socket.on('adminInfo', guard(isAdmin, (_p, ack) =>
+      ack({ ok: true, rules: store.current(), changelog: store.changelog(), table: storytellerTable(store.current()) })));
+    socket.on('trial', guard(isAdmin, ({ players, correct, rules }, ack) => {
+      const errors = validateRules(rules);
+      if (errors.length) return ack({ ok: false, errors });
+      ack({ ok: true, trial: trial({ players, correct }, rules), table: storytellerTable(rules) });
+    }));
+    socket.on('previewRecalc', guard(isAdmin, ({ rules }, ack) => {
+      const errors = validateRules(rules);
+      if (errors.length) return ack({ ok: false, errors });
+      ack({ ok: true, preview: game.previewRecalc(rules) });
+    }));
+    socket.on('setRules', guard(isAdmin, ({ rules, recalc }, ack) => {
+      const r = store.set(rules);
+      if (!r.ok) return ack(r);
+      if (r.changed) {
+        game.setRules(store.current(), { recalc: !!recalc });
+        io.emit('rules', store.current());
+        broadcast();
+      }
+      ack({ ok: true, rules: store.current() });
+    }));
+
     socket.on('join', ({ name, token } = {}) => {
+      const known = room.state().players.some((p) => p.name === String(name ?? '').trim());
+      if (!token && game.publicState().phase !== 'lobby' && !known) {
+        return socket.emit('joinError', { error: 'gameStarted' });
+      }
       if (token) {
         const r = room.rejoinByToken(token);
         return r.ok ? accept(socket, r.player) : socket.emit('joinError', { error: r.error });
@@ -103,9 +186,11 @@ export async function startServer({ port = 3000, ifaces } = {}) {
 
     socket.on('disconnect', () => {
       hosts.delete(socket.id);
+      admins.delete(socket.id);
       const playerId = socketPlayer.get(socket.id);
       socketPlayer.delete(socket.id);
-      if (playerId) {
+      if (playerId && playerSocket.get(playerId) === socket) {
+        playerSocket.delete(playerId);
         room.setConnected(playerId, false);
         broadcast();
       }
@@ -116,6 +201,7 @@ export async function startServer({ port = 3000, ifaces } = {}) {
   return {
     port: actualPort,
     hostKey,
+    adminCode,
     room,
     io,
     close: () => new Promise((resolve) => {
