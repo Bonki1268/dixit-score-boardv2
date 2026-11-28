@@ -143,6 +143,15 @@ export function createGame({ room, rules, snapshot }) {
       return { ok: true };
     },
 
+    /** 主機強制結束：進行中的回合不計分，目前分數最高者獲勝。 */
+    forceEnd() {
+      if (['lobby', 'ended'].includes(phase)) return { ok: false, error: 'wrongPhase' };
+      const top = Math.max(...players().map((p) => p.score));
+      winners = players().filter((p) => p.score === top).map((p) => p.id);
+      phase = 'ended'; syncPhase();
+      return { ok: true };
+    },
+
     /** 玩家離開（分數保留）。 */
     leave(playerId) {
       return removeFrom(playerId, (id) => room.leave(id));

@@ -66,6 +66,17 @@ describe('主機修正（F11）', () => {
     expect(mine).toEqual({ card: 2, vote: 1 });
   });
 
+  it('強制結束：只有主機能做，玩家收到 ended 狀態與獲勝者', async () => {
+    const { host, players: P } = await lobby();
+    await startVote(host); await playRound(P);
+    expect(await ask(P.S.s, 'forceEnd', {})).toMatchObject({ ok: false, error: 'forbidden' });
+    expect(await ask(host, 'forceEnd', {})).toMatchObject({ ok: true });
+    await sleep(30);
+    const g = lastState(P.A).game;
+    expect(g.phase).toBe('ended');
+    expect(g.winners.length).toBeGreaterThan(0);
+  });
+
   it('踢人：被踢的人收到 kicked，從名單消失，token 失效', async () => {
     const { host, players: P, url } = await lobby();
     const kicked = once(P.D.s, 'kicked');

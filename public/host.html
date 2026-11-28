@@ -4,9 +4,23 @@
 <title>Dixit 主機</title>
 <link rel="stylesheet" href="/common.css">
 <style>
- body{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:var(--s5);font-size:22px;align-items:start}
- @media (max-width:900px){body{grid-template-columns:1fr;font-size:18px}}
+ body{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:var(--s5);font-size:22px;align-items:start;max-width:1500px;margin:0 auto}
+ @media (max-width:900px){body{grid-template-columns:1fr;font-size:18px}aside{position:static!important}}
  h1{font-size:2.2em;margin-bottom:var(--s2)} h2{font-size:1.4em}
+ main{min-width:0}
+ .head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s2) var(--s4);margin-bottom:var(--s4)}
+ .head h1,.head h2{margin:0}
+ .sub{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);margin-bottom:var(--s4)}
+ .sub h2{margin:0}
+ .toolbar{margin-top:var(--s5);padding-top:var(--s4);border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center}
+ .toolbar .spacer{flex:1}
+ button.end{background:transparent;border:1px solid var(--danger);color:var(--danger-text)}
+ button.end:hover{background:var(--danger);color:#fff}
+ .final{display:grid;gap:var(--s2);max-width:560px;margin:var(--s4) 0}
+ .final li{list-style:none;display:flex;gap:var(--s3);align-items:center;background:var(--surface);border-radius:var(--radius);padding:var(--s3)}
+ .final li.win{border:2px solid var(--accent);background:#2a2412}
+ .final .name{flex:1;font-weight:700}
+ .final .pts{font-size:1.5em;font-weight:800}
  #qr{width:min(340px,100%);aspect-ratio:1;height:auto;background:#fff;border-radius:var(--radius);padding:8px;display:block}
  .lobby{display:flex;gap:var(--s5);flex-wrap:wrap}
  .req{background:var(--surface-2);border:2px solid var(--accent);padding:var(--s3);margin:var(--s2) 0;border-radius:var(--radius)}
@@ -17,14 +31,14 @@
  .card .no{font-size:2.4em;font-weight:800;line-height:1;display:block;color:var(--accent)}
  .card .who{font-weight:700;margin-top:var(--s2)}
  .card .votes{font-size:.8em;color:var(--muted);margin-top:var(--s2)}
- .actions{margin:var(--s4) 0;display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap}
- .progress{list-style:none;padding:0;display:grid;gap:var(--s2)}
+ .actions{margin:var(--s4) 0 0;display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap}
+ .progress{list-style:none;padding:0;display:grid;gap:var(--s2);max-width:760px}
  .progress li{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;background:var(--surface);border-radius:var(--radius);padding:8px var(--s3)}
  .progress .name{flex:1;font-weight:600}
- .order{list-style:none;padding:0;display:grid;gap:var(--s2)}
+ .order{list-style:none;padding:0;display:grid;gap:var(--s2);max-width:520px}
  .order li{display:flex;align-items:center;gap:var(--s2);background:var(--surface);border-radius:var(--radius);padding:6px var(--s3)}
  .order .name{flex:1}
- aside{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4);position:sticky;top:var(--s4)}
+ aside{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4);position:sticky;top:var(--s4);max-height:calc(100dvh - 2*var(--s4));overflow:auto}
  .board{list-style:none;padding:0}
  .board li{display:flex;align-items:center;gap:var(--s3);padding:10px 0;border-bottom:1px solid var(--border)}
  .board .rank{width:1.6em;text-align:center;color:var(--muted);font-weight:700}
@@ -55,7 +69,7 @@ const socket = io();
 const $ = (id) => document.getElementById(id);
 socket.on('connect', () => socket.emit('hostHello', { key: '__HOST_KEY__' }));
 const ERR = { notEnoughPlayers:'至少要 3 人才能開始', conflict:'有人選了重複的牌號，請他們重選', incomplete:'還有人沒送出',
-  storytellerMissing:'說書人還沒選牌號', wrongPhase:'現在不能這樣做' };
+  storytellerMissing:'說書人還沒選牌號', nothingToUndo:'目前沒有可復原的回合', wrongPhase:'現在不能這樣做' };
 let st = null, info = null, ip = null, toastRules = false, exported = '';
 
 async function loadInfo() {
@@ -65,6 +79,7 @@ async function loadInfo() {
 loadInfo();
 const act = (ev, payload) => socket.emit(ev, payload, (r) => { $('err').textContent = r && !r.ok ? (ERR[r.error] ?? r.error) : ''; });
 function kick(p) { if (confirm(`確定要踢出「${p.name}」？`)) act('kick', { playerId: p.id }); }
+function forceEnd() { if (confirm('確定要強制結束這局？\n進行中的回合不計分，目前分數最高的人獲勝。')) act('forceEnd', {}); }
 function undo() { if (confirm('復原本回合？會扣回本回合的分數，回到投票階段。')) act('undo', {}); }
 function proxy(p) {
   const card = Number(prompt(`${p.name} 的牌是幾號？`)); if (!card) return;
@@ -135,11 +150,11 @@ function render() {
     $('act').append(start);
     if (start.disabled) { const h = document.createElement('span'); h.className = 'muted'; h.textContent = '至少 3 人才能開始'; $('act').append(h); }
   } else if (g.phase === 'story') {
-    main.innerHTML = `<h1>第 ${g.roundNo} 回合</h1><h2>${icon('mic')} 說書人：${nameOf(g.storytellerId)}</h2>
+    main.innerHTML = `<div class="head"><h1>第 ${g.roundNo} 回合</h1><h2>${icon('mic')} 說書人：${nameOf(g.storytellerId)}</h2></div>
       <p class="muted">說書人蓋一張牌並說一句話，其他人各蓋一張最像的牌。主持人把牌洗好翻開排好後按下面的按鈕。</p><div class="actions" id="act"></div>`;
     $('act').append(button('牌已翻開', () => act('advance', { action: 'cardsRevealed' })));
   } else if (g.phase === 'vote') {
-    main.innerHTML = `<h1>第 ${g.roundNo} 回合：選牌與投票</h1><h2>${icon('mic')} 說書人：${nameOf(g.storytellerId)}　<span class="chip num">已送出 ${g.submitted.length} / ${st.players.filter(x => x.status === 'active').length}</span></h2>
+    main.innerHTML = `<div class="head"><h1>第 ${g.roundNo} 回合：選牌與投票</h1></div><div class="sub"><h2>${icon('mic')} 說書人：${nameOf(g.storytellerId)}</h2><span class="chip num">已送出 ${g.submitted.length} / ${st.players.filter(x => x.status === 'active').length}</span></div>
       <ul id="prog" class="progress"></ul><div class="actions" id="act"></div>`;
     for (const p of st.players.filter(x => x.status === 'active')) {
       const li = document.createElement('li');
@@ -165,11 +180,15 @@ function render() {
     main.innerHTML = html;
     $('act').append(button('下一回合', () => act('advance', { action: 'next' })), button('復原本回合', () => undo(), 'secondary'));
   } else if (g.phase === 'ended') {
-    main.innerHTML = `<h1>遊戲結束</h1><h2 class="winner">${icon('trophy')} 獲勝：${g.winners.map(nameOf).join('、')}</h2><div class="actions" id="act"></div>`;
-    $('act').append(button('復原最後一回合', () => undo(), 'secondary'));
+    main.innerHTML = `<div class="head"><h1>遊戲結束</h1></div><h2 class="winner">${icon('trophy')} 獲勝：${g.winners.map(nameOf).join('、')}</h2>
+      <ol class="final">${board.map((p, i) => `<li class="${g.winners.includes(p.id) ? 'win' : ''}"><span class="rank num">${i + 1}</span><span class="name">${p.name}</span><b class="pts num">${p.score}</b></li>`).join('')}</ol><div class="actions" id="act"></div>`;
+    if (g.reveal) $('act').append(button('復原最後一回合', () => undo(), 'secondary'));
   }
-  const bar = document.createElement('div'); bar.className = 'actions';
+  const bar = document.createElement('div'); bar.className = 'toolbar';
   bar.append(button('匯出紀錄', exportTsv, 'secondary'), button('計分規則設定', () => window.open('/admin', '_blank'), 'secondary'));
+  if (!['lobby', 'ended'].includes(g.phase)) {
+    const sp = document.createElement('span'); sp.className = 'spacer'; bar.append(sp, button('強制結束這局', forceEnd, 'end'));
+  }
   main.append(bar);
   if (exported) { const ta = document.createElement('textarea'); ta.value = exported; ta.readOnly = true; ta.rows = 8; ta.setAttribute('aria-label', '匯出內容'); main.append(ta); }
 }

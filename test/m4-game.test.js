@@ -156,3 +156,35 @@ describe('存檔還原（F14）', () => {
     expect(game.undo().ok).toBe(true);
   });
 });
+
+describe('強制結束（F12）', () => {
+  it('投票中強制結束：本回合不計分，分數最高者獲勝', () => {
+    const { game, scores, sub, play5 } = setup();
+    toVote(game); play5(); game.advance('next'); // 第 1 回合 S=2,A=…
+    const before = scores();
+    game.advance('cardsRevealed'); sub('A', 1); // 第 2 回合進行到一半
+    expect(game.forceEnd()).toMatchObject({ ok: true });
+    expect(scores()).toEqual(before);
+    const s = game.publicState();
+    expect(s.phase).toBe('ended');
+    const top = Math.max(...Object.values(before));
+    expect(s.winners).toHaveLength(Object.values(before).filter((v) => v === top).length);
+  });
+
+  it('說書階段、揭曉階段都能強制結束；大廳與已結束不行', () => {
+    const a = setup(); expect(a.game.forceEnd()).toMatchObject({ ok: false, error: 'wrongPhase' });
+    a.game.start(); expect(a.game.forceEnd().ok).toBe(true);
+    expect(a.game.forceEnd()).toMatchObject({ ok: false, error: 'wrongPhase' });
+    const b = setup(); toVote(b.game); b.play5();
+    expect(b.game.forceEnd().ok).toBe(true);
+    expect(b.game.publicState().phase).toBe('ended');
+  });
+
+  it('在揭曉階段強制結束後仍可復原最後一回合', () => {
+    const { game, scores, play5 } = setup();
+    toVote(game); play5(); game.forceEnd();
+    expect(game.undo().ok).toBe(true);
+    expect(scores().S).toBe(0);
+    expect(game.publicState().phase).toBe('vote');
+  });
+});
