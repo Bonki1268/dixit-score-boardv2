@@ -101,6 +101,32 @@ export function createGame({ room, rules }) {
 
     history: () => history,
 
+    /** 用新規則重算已完成回合，回傳 { 玩家: {before, after} }；不改動任何資料。 */
+    previewRecalc(newRules) {
+      const sums = Object.fromEntries(ids().map((id) => [id, 0]));
+      for (const h of history) {
+        const g = score({ storytellerId: h.storytellerId, cardOf: h.cardOf, voteOf: h.voteOf }, newRules);
+        for (const id of ids()) sums[id] += g[id] ?? 0;
+      }
+      return Object.fromEntries(players().map((p) => [p.id, { before: p.score, after: sums[p.id] }]));
+    },
+
+    /** 換規則；recalc 為 true 時，用紀錄以新規則重算所有已完成回合。 */
+    setRules(newRules, { recalc = false } = {}) {
+      if (recalc) {
+        const preview = game.previewRecalc(newRules);
+        for (const h of history) {
+          const g = score({ storytellerId: h.storytellerId, cardOf: h.cardOf, voteOf: h.voteOf }, newRules);
+          h.gain = Object.fromEntries(ids().map((id) => [id, g[id] ?? 0]));
+          h.rulesVersion = newRules.version;
+          if (reveal && h.no === roundNo) reveal.gain = h.gain;
+        }
+        for (const [id, { after }] of Object.entries(preview)) room.setScore(id, after);
+      }
+      rules = newRules;
+      return { ok: true };
+    },
+
     /** 送給所有裝置的狀態：揭曉前只有「誰已送出」。 */
     publicState() {
       return {
