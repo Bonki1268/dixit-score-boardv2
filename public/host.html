@@ -35,7 +35,7 @@ const $ = (id) => document.getElementById(id);
 socket.on('connect', () => socket.emit('hostHello', { key: '__HOST_KEY__' }));
 const ERR = { notEnoughPlayers:'至少要 3 人才能開始', conflict:'有人選了重複的牌號，請他們重選', incomplete:'還有人沒送出',
   storytellerMissing:'說書人還沒選牌號', wrongPhase:'現在不能這樣做' };
-let st = null, info = null, ip = null, toastRules = false;
+let st = null, info = null, ip = null, toastRules = false, exported = '';
 
 async function loadInfo() {
   info = await (await fetch('/api/info' + (ip ? '?ip=' + ip : ''))).json();
@@ -43,6 +43,23 @@ async function loadInfo() {
 }
 loadInfo();
 const act = (ev, payload) => socket.emit(ev, payload, (r) => { $('err').textContent = r && !r.ok ? (ERR[r.error] ?? r.error) : ''; });
+function kick(p) { if (confirm(`確定要踢出「${p.name}」？`)) act('kick', { playerId: p.id }); }
+function undo() { if (confirm('復原本回合？會扣回本回合的分數，回到投票階段。')) act('undo', {}); }
+function proxy(p) {
+  const card = Number(prompt(`${p.name} 的牌是幾號？`)); if (!card) return;
+  const isTeller = st.game.storytellerId === p.id;
+  const vote = isTeller ? undefined : Number(prompt(`${p.name} 投幾號？`));
+  if (!isTeller && !vote) return;
+  act('submitFor', { playerId: p.id, card, vote });
+}
+function exportTsv() {
+  socket.emit('export', {}, async (r) => {
+    if (!r.ok) return;
+    exported = r.tsv;
+    try { await navigator.clipboard.writeText(r.tsv); $('err').textContent = '已複製，可以直接貼進 Excel'; } catch { $('err').textContent = '請從下方文字框複製'; }
+    render();
+  });
+}
 const nameOf = (id) => st.players.find(p => p.id === id)?.name ?? '?';
 
 socket.on('state', (s) => { st = s; render(); });
@@ -67,7 +84,7 @@ function render() {
   if (!st) return;
   const g = st.game, main = $('main');
   const board = [...st.players].sort((a, b) => b.score - a.score || a.seat - b.seat);
-  $('board').innerHTML = board.map(p => `<li class="${p.connected?'':'off'}"><span>${p.name}${g.storytellerId===p.id?' 🎤':''}</span><b>${p.score}</b></li>`).join('');
+  $('board').innerHTML = board.map(p => `<li class="${p.connected?'':'off'}"><span>${p.name}${g.storytellerId===p.id?' 🎤':''}${p.status==='queued'?'（下回合加入）':p.status==='left'?'（已離開）':''}</span><b>${p.score}</b></li>`).join('');
   const button = (label, fn, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; };
 
   if (g.phase === 'lobby') {
@@ -86,6 +103,7 @@ function render() {
       const move = (d) => { const a = [...ids]; [a[i], a[i + d]] = [a[i + d], a[i]]; act('reorder', { ids: a }); };
       if (i > 0) li.append(button('↑', () => move(-1), 'secondary'));
       if (i < ids.length - 1) li.append(button('↓', () => move(1), 'secondary'));
+      li.append(button('踢出', () => kick(p), 'secondary'));
       ol.append(li);
     });
     $('act').append(button('開始', () => act('advance', { action: 'start' })));
@@ -95,8 +113,13 @@ function render() {
     $('act').append(button('牌已翻開', () => act('advance', { action: 'cardsRevealed' })));
   } else if (g.phase === 'vote') {
     main.innerHTML = `<h1>第 ${g.roundNo} 回合：選牌與投票</h1><h2>說書人：${nameOf(g.storytellerId)}</h2>
-      <ul>${st.players.map(p => `<li>${g.submitted.includes(p.id) ? '✅' : '⌛'} ${p.name}${p.connected ? '' : '（離線）'}</li>`).join('')}</ul>
-      <div class="actions" id="act"></div>`;
+      <ul id="prog" style="list-style:none;padding:0"></ul><div class="actions" id="act"></div>`;
+    for (const p of st.players.filter(x => x.status === 'active')) {
+      const li = document.createElement('li');
+      li.append(`${g.submitted.includes(p.id) ? '✅' : '⌛'} ${p.name}${p.connected ? '' : '（離線）'} `);
+      li.append(button('代填', () => proxy(p), 'secondary'), button('踢出', () => kick(p), 'secondary'));
+      $('prog').append(li);
+    }
     $('act').append(button('揭曉（沒送出的當作沒投票）', () => act('reveal', { force: true }), 'secondary'));
   } else if (g.phase === 'reveal') {
     const r = g.reveal, n = st.players.length;
@@ -110,9 +133,14 @@ function render() {
     }
     html += `</div><h3>本回合得分</h3><p>${st.players.map(p => `${p.name} <span class="gain">+${r.gain[p.id] ?? 0}</span>`).join('　')}</p><div class="actions" id="act"></div>`;
     main.innerHTML = html;
-    $('act').append(button('下一回合', () => act('advance', { action: 'next' })));
+    $('act').append(button('下一回合', () => act('advance', { action: 'next' })), button('復原本回合', () => undo(), 'secondary'));
   } else if (g.phase === 'ended') {
-    main.innerHTML = `<h1>🎉 遊戲結束</h1><h2>獲勝：${g.winners.map(nameOf).join('、')}</h2>`;
+    main.innerHTML = `<h1>🎉 遊戲結束</h1><h2>獲勝：${g.winners.map(nameOf).join('、')}</h2><div class="actions" id="act"></div>`;
+    $('act').append(button('復原最後一回合', () => undo(), 'secondary'));
   }
+  const bar = document.createElement('div'); bar.className = 'actions';
+  bar.append(button('匯出紀錄', exportTsv, 'secondary'));
+  main.append(bar);
+  if (exported) { const ta = document.createElement('textarea'); ta.value = exported; ta.readOnly = true; ta.rows = 8; ta.style.width = '100%'; main.append(ta); }
 }
 </script></body></html>

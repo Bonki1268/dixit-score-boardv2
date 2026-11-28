@@ -24,6 +24,7 @@
 <div id="game" hidden>
   <p>你是 <b id="me"></b>　<span class="badge" id="role"></span>　分數 <b id="myscore">0</b></p>
   <div id="body"></div>
+  <p><button class="secondary" id="leave">離開遊戲</button></p>
   <details><summary>計分規則</summary><ul id="rules"></ul></details>
 </div>
 <script src="/socket.io/socket.io.js"></script>
@@ -32,13 +33,14 @@
 const socket = io();
 const $ = (id) => document.getElementById(id);
 const MSG = { invalidName:'姓名要 1–12 字', nameTaken:'這個姓名已有人使用', badToken:'', denied:'主機沒有同意接回',
-  gameStarted:'遊戲已開始，只有原本的玩家能接回（輸入原本的姓名）', wrongPhase:'現在不能送出', missingVote:'請選要投幾號',
+  gameEnded:'遊戲已經結束', gameStarted:'遊戲已開始，只有原本的玩家能接回（輸入原本的姓名）', wrongPhase:'現在不能送出', missingVote:'請選要投幾號',
   selfVote:'不能投自己的牌', cardOutOfRange:'牌號超出範圍', voteOutOfRange:'投票號碼超出範圍' };
 const KEY = 'dixit.token';
 let me = null, st = null, mine = {}, draft = {}, sent = false, conflict = null, rulesSeen = false;
 
 function toast(t){ const d=document.createElement('div'); d.className='toast'; d.textContent=t; document.body.append(d); setTimeout(()=>d.remove(),2500); }
 socket.on('connect', () => { const t = localStorage.getItem(KEY); if (t) socket.emit('join', { token: t }); });
+$('leave').onclick = () => { if (confirm('確定離開？分數會保留，之後可請主機同意接回。')) socket.emit('leave', {}); };
 $('go').onclick = () => { $('err').textContent=''; socket.emit('join', { name: $('name').value }); };
 socket.on('joinPending', () => { $('err').textContent = '等待主機確認接回…'; });
 socket.on('joinError', ({ error }) => {
@@ -49,6 +51,8 @@ socket.on('joined', ({ id, name, token }) => {
   me = { id, name }; localStorage.setItem(KEY, token);
   $('form').hidden = true; $('err').textContent=''; $('game').hidden = false; $('me').textContent = name;
 });
+socket.on('kicked', () => { localStorage.removeItem(KEY); alert('你已被主機移出遊戲'); location.reload(); });
+socket.on('left', () => { localStorage.removeItem(KEY); location.reload(); });
 socket.on('rules', (r) => {
   $('rules').innerHTML = describeRules(r).map(l => `<li>${l}</li>`).join('');
   if (rulesSeen) toast('計分規則已更新'); rulesSeen = true;
@@ -80,6 +84,11 @@ function render() {
   const self = st.players.find(p => p.id === me.id);
   $('myscore').textContent = self?.score ?? 0;
   const isTeller = g.storytellerId === me.id;
+  if (self?.status === 'queued') {
+    $('role').textContent = '排隊中';
+    $('body').innerHTML = '<p>你會從下一回合開始加入，先看看大螢幕。</p>';
+    return;
+  }
   $('role').textContent = g.phase === 'lobby' || g.phase === 'ended' ? '' : (isTeller ? '說書人' : '閒家');
   const body = $('body'); body.innerHTML = '';
   const p = (t, cls) => { const e = document.createElement('p'); e.textContent = t; if (cls) e.className = cls; body.append(e); return e; };

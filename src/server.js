@@ -10,11 +10,30 @@ import { createRoom } from './room.js';
 import { pickLanAddresses } from './network.js';
 import { createGame } from './game.js';
 import { PRESETS } from './rules.js';
+import { toTsv } from './export.js';
 import { createRulesStore, trial, storytellerTable } from './admin.js';
 import { validateRules } from './validate.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const isLoopback = (ip = '') => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
+
+function readState(file) {
+  if (!file) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    createGame({ room: createRoom({ snapshot: data.room }), rules: {}, snapshot: data.game }); // 驗證結構
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function writeState(file, data) {
+  if (!file) return;
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data));
+  fs.renameSync(tmp, file);
+}
 
 function listen(server, port, tries = 10) {
   return new Promise((resolve, reject) => {
@@ -36,13 +55,15 @@ function listen(server, port, tries = 10) {
   });
 }
 
-export async function startServer({ port = 3000, ifaces, rulesFile } = {}) {
+export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } = {}) {
   const app = express();
   const server = http.createServer(app);
   const io = new Server(server);
-  const room = createRoom();
   const store = createRulesStore({ file: rulesFile });
-  const game = createGame({ room, rules: store.current() });
+  const saved = readState(stateFile);
+  const room = createRoom(saved ? { snapshot: saved.room } : {});
+  const game = createGame({ room, rules: store.current(), ...(saved ? { snapshot: saved.game } : {}) });
+  const save = () => writeState(stateFile, { room: room.snapshot(), game: game.snapshot() });
   const adminCode = String(Math.floor(1000 + Math.random() * 9000));
   const admins = new Set();
   const playerSocket = new Map(); // playerId -> socket
@@ -54,6 +75,7 @@ export async function startServer({ port = 3000, ifaces, rulesFile } = {}) {
   const fullState = () => ({ ...room.state(), game: game.publicState() });
   const sendMine = (playerId) => playerSocket.get(playerId)?.emit('mine', game.playerView(playerId).mine);
   const broadcast = () => {
+    save();
     io.emit('state', fullState());
     for (const id of playerSocket.keys()) sendMine(id);
   };
@@ -114,6 +136,45 @@ export async function startServer({ port = 3000, ifaces, rulesFile } = {}) {
       ack(r);
     }));
 
+    socket.on('submitFor', guard(isHost, ({ playerId, card, vote }, ack) => {
+      const r = game.submit(playerId, { card, vote });
+      if (r.ok) {
+        for (const c of r.conflicts) for (const id of c.players) playerSocket.get(id)?.emit('conflict', { cardNo: c.cardNo });
+        broadcast();
+      }
+      ack(r);
+    }));
+    socket.on('undo', guard(isHost, (_p, ack) => {
+      const r = game.undo();
+      if (r.ok) broadcast();
+      ack(r);
+    }));
+    socket.on('kick', guard(isHost, ({ playerId }, ack) => {
+      const target = playerSocket.get(playerId);
+      const r = game.kick(playerId);
+      if (r.ok) {
+        playerSocket.delete(playerId);
+        if (target) { socketPlayer.delete(target.id); target.emit('kicked'); }
+        broadcast();
+      }
+      ack(r);
+    }));
+    socket.on('export', guard(isHost, (_p, ack) => {
+      const { players: ps } = room.state();
+      ack({ ok: true, tsv: toTsv({ players: ps, history: game.history(), changelog: store.changelog() }) });
+    }));
+    socket.on('leave', (_p, ack = () => {}) => {
+      const playerId = socketPlayer.get(socket.id);
+      if (!playerId) return ack({ ok: false, error: 'notJoined' });
+      const r = game.leave(playerId);
+      if (r.ok) {
+        playerSocket.delete(playerId); socketPlayer.delete(socket.id);
+        socket.emit('left');
+        broadcast();
+      }
+      ack(r);
+    });
+
     socket.on('submit', (payload = {}, ack = () => {}) => {
       const playerId = socketPlayer.get(socket.id);
       if (!playerId) return ack({ ok: false, error: 'notJoined' });
@@ -157,8 +218,8 @@ export async function startServer({ port = 3000, ifaces, rulesFile } = {}) {
 
     socket.on('join', ({ name, token } = {}) => {
       const known = room.state().players.some((p) => p.name === String(name ?? '').trim());
-      if (!token && game.publicState().phase !== 'lobby' && !known) {
-        return socket.emit('joinError', { error: 'gameStarted' });
+      if (!token && game.publicState().phase === 'ended' && !known) {
+        return socket.emit('joinError', { error: 'gameEnded' });
       }
       if (token) {
         const r = room.rejoinByToken(token);

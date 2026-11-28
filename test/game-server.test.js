@@ -105,12 +105,12 @@ describe('Socket：回合流程', () => {
     expect(mine).toEqual({});
   });
 
-  it('遊戲開始後新名字不能加入；離線的人仍可用 token 接回', async () => {
+  it('遊戲開始後新名字以排隊身分加入；離線的人仍可用 token 接回', async () => {
     const { host, players: P, url } = await lobby(['S', 'A', 'B']);
     host.emit('advance', { action: 'start' }); await sleep(30);
     const late = track(connect(url, { forceNew: true }));
     late.emit('join', { name: '遲到' });
-    expect(await once(late, 'joinError')).toMatchObject({ error: 'gameStarted' });
+    expect(await once(late, 'joined')).toMatchObject({ name: '遲到' });
     P.A.s.disconnect(); await sleep(30);
     const back = track(connect(url, { forceNew: true }));
     back.emit('join', { token: P.A.joined.token });

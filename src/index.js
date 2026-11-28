@@ -1,8 +1,10 @@
 import { exec } from 'node:child_process';
+import fs from 'node:fs';
 import { startServer } from './server.js';
 import { pickLanAddresses } from './network.js';
 
-const srv = await startServer({ port: Number(process.env.PORT) || 3000, rulesFile: 'rules.json' });
+if (process.env.FRESH) fs.rmSync('room.json', { force: true });
+const srv = await startServer({ port: Number(process.env.PORT) || 3000, rulesFile: 'rules.json', stateFile: 'room.json' });
 const lan = pickLanAddresses();
 console.log(`Dixit 計分板已啟動（房間 ${srv.room.state().room.code}）`);
 console.log(`  管理碼：${srv.adminCode}（規則後台 http://localhost:${srv.port}/admin）`);
