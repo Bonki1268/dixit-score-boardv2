@@ -67,3 +67,11 @@ describe('validateRules — 規則 schema', () => {
     expect(validateRules(r)).toContainEqual({ path: 'decoy.cap', message: expect.any(String) });
   });
 });
+
+describe('validateRound — 指定玩家總數', () => {
+  it('部分玩家未送出牌號時，範圍仍以總人數 N 計算', () => {
+    const r = { storytellerId: 'S', cardOf: { S: 1, A: 4 }, voteOf: {} };
+    expect(validateRound(r)).toContainEqual({ type: 'cardOutOfRange', player: 'A', cardNo: 4 });
+    expect(validateRound(r, { n: 4 })).toEqual([]);
+  });
+});

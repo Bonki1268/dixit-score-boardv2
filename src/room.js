@@ -42,6 +42,28 @@ export function createRoom({ code = randomBytes(2).toString('hex').toUpperCase()
       return { ok: true, player };
     },
 
+    addScore(playerId, delta) {
+      const p = byId(playerId);
+      if (p) p.score += delta;
+    },
+
+    setScore(playerId, value) {
+      const p = byId(playerId);
+      if (p) p.score = value;
+    },
+
+    setPhase(phase) {
+      room.phase = phase;
+    },
+
+    /** 依給定的 id 順序重排座位（必須剛好是全部玩家）。 */
+    reorder(ids) {
+      const same = ids.length === players.length && new Set(ids).size === ids.length && ids.every(byId);
+      if (!same) return { ok: false, error: 'badOrder' };
+      ids.forEach((id, i) => { byId(id).seat = i; });
+      return { ok: true };
+    },
+
     setConnected(playerId, connected) {
       const p = byId(playerId);
       if (p) p.connected = connected;

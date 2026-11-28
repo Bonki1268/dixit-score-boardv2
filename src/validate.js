@@ -1,8 +1,8 @@
 /** 揭曉前檢查：回傳錯誤清單，空陣列代表可以揭曉。未送出不算錯誤。 */
-export function validateRound(round) {
+export function validateRound(round, { n: total } = {}) {
   const { storytellerId, cardOf, voteOf } = round;
   const players = Object.keys(cardOf);
-  const n = players.length;
+  const n = total ?? players.length;
   const errors = [];
   const inRange = (no) => Number.isInteger(no) && no >= 1 && no <= n;
 

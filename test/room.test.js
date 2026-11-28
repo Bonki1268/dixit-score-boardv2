@@ -81,3 +81,20 @@ describe('room — 狀態輸出', () => {
     expect(room.state().players.map((p) => p.name)).toEqual(['A', 'B', 'C']);
   });
 });
+
+describe('room — 座位順序（F3）', () => {
+  it('reorder 依 id 重排座位', () => {
+    const room = createRoom();
+    const a = room.join('A').player.id, b = room.join('B').player.id, c = room.join('C').player.id;
+    expect(room.reorder([c, a, b]).ok).toBe(true);
+    expect(room.state().players.map((p) => p.name)).toEqual(['C', 'A', 'B']);
+    expect(room.state().players.map((p) => p.seat)).toEqual([0, 1, 2]);
+  });
+
+  it('名單不完整或重複時被拒絕', () => {
+    const room = createRoom();
+    const a = room.join('A').player.id; room.join('B');
+    expect(room.reorder([a])).toMatchObject({ ok: false, error: 'badOrder' });
+    expect(room.reorder([a, a])).toMatchObject({ ok: false, error: 'badOrder' });
+  });
+});
