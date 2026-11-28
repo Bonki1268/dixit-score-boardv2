@@ -30,6 +30,9 @@ describe('HTTP', () => {
     const admin = await fetch(`http://127.0.0.1:${srv.port}/admin`);
     expect(admin.status).toBe(200);
     expect(await admin.text()).toContain(srv.hostKey); // 主機本機開啟時帶入金鑰，可自動登入
+    for (const f of ['common.css', 'icons.js', 'rules-text.js']) {
+      expect((await fetch(`http://127.0.0.1:${srv.port}/${f}`)).status).toBe(200);
+    }
     const presets = await (await fetch(`http://127.0.0.1:${srv.port}/api/presets`)).json();
     expect(Object.keys(presets)).toEqual(['new', 'original']);
     const host = await fetch(`http://127.0.0.1:${srv.port}/host`);

@@ -1,31 +1,45 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dixit</title>
+<title>Dixit 計分</title>
 <link rel="stylesheet" href="/common.css">
 <style>
- body{max-width:480px;margin-inline:auto}
- input{font-size:18px;padding:12px;width:100%;margin-top:12px}
- #go,#send{width:100%;margin-top:12px}
- .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 16px}
- .grid button{background:#e9ecef;color:#222;font-size:22px;padding:16px 0}
- .grid button.red{background:#e03131;color:#fff}.grid button.green{background:#2f9e44;color:#fff}
- .grid button:disabled{background:#f1f3f5;color:#bbb}
- .badge{display:inline-block;padding:2px 10px;border-radius:12px;background:#e9ecef}
- details{margin-top:24px}
+ body{max-width:480px;margin-inline:auto;padding-bottom:var(--s5)}
+ header{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s3);margin-bottom:var(--s3)}
+ header h1{margin:0;font-size:1.4em}
+ #go,#send{width:100%;margin-top:var(--s3)}
+ #score{font-size:2.4em;font-weight:800;line-height:1;color:var(--accent)}
+ .me{display:flex;justify-content:space-between;align-items:center;gap:var(--s3);margin-bottom:var(--s3)}
+ .step{font-weight:700;margin:var(--s3) 0 var(--s2)}
+ .step .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px}
+ .dot.red{background:var(--danger)}.dot.green{background:var(--primary)}
+ .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s2) 10px;margin:0 0 var(--s3)}
+ .grid button{min-height:56px;font-size:1.4em;padding:0;background:var(--surface-2);border-color:var(--border);color:var(--text)}
+ .grid button.red{background:var(--danger);border-color:#fff;color:#fff}
+ .grid button.green{background:var(--primary);border-color:#fff;color:#fff}
+ .grid button.red::after,.grid button.green::after{content:" \2713";font-size:.7em}
+ .grid button:disabled{opacity:.3}
+ .conflict{background:rgba(220,38,38,.15);border:1px solid var(--danger);padding:10px 14px;border-radius:var(--radius);color:var(--danger-text)}
+ #leave{width:100%;margin-top:var(--s4)}
+ ul.names{list-style:none;padding:0}
+ ul.names li{padding:10px 0;border-bottom:1px solid var(--border)}
 </style></head>
 <body>
-<h1 id="title">Dixit 計分</h1>
 <div id="form">
-  <input id="name" maxlength="12" placeholder="輸入你的姓名（12 字內）" autocomplete="off">
+  <h1>Dixit 計分</h1>
+  <label for="name">你的姓名（12 字內）</label>
+  <input id="name" maxlength="12" autocomplete="off" enterkeyhint="go">
   <button id="go">加入</button>
 </div>
-<p class="err" id="err"></p>
+<p class="err" id="err" role="alert"></p>
 <div id="game" hidden>
-  <p>你是 <b id="me"></b>　<span class="badge" id="role"></span>　分數 <b id="myscore">0</b></p>
-  <div id="body"></div>
-  <p><button class="secondary" id="leave">離開遊戲</button></p>
+  <div class="me">
+    <div><div class="muted">你是</div><b id="me" style="font-size:1.3em"></b> <span class="chip role" id="role" hidden></span></div>
+    <div style="text-align:right"><div class="muted">分數</div><div id="score" class="num"><span id="myscore">0</span></div></div>
+  </div>
+  <div id="body" aria-live="polite"></div>
   <details><summary>計分規則</summary><ul id="rules"></ul></details>
+  <button class="secondary" id="leave">離開遊戲</button>
 </div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/rules-text.js"></script>
@@ -38,7 +52,7 @@ const MSG = { invalidName:'姓名要 1–12 字', nameTaken:'這個姓名已有�
 const KEY = 'dixit.token';
 let me = null, st = null, mine = {}, draft = {}, sent = false, conflict = null, rulesSeen = false;
 
-function toast(t){ const d=document.createElement('div'); d.className='toast'; d.textContent=t; document.body.append(d); setTimeout(()=>d.remove(),2500); }
+function toast(t){ const d=document.createElement('div'); d.className='toast'; d.setAttribute('role','status'); d.textContent=t; document.body.append(d); setTimeout(()=>d.remove(),2500); }
 socket.on('connect', () => { const t = localStorage.getItem(KEY); if (t) socket.emit('join', { token: t }); });
 $('leave').onclick = () => { if (confirm('確定離開？分數會保留，之後可請主機同意接回。')) socket.emit('leave', {}); };
 $('go').onclick = () => { $('err').textContent=''; socket.emit('join', { name: $('name').value }); };
@@ -70,6 +84,8 @@ function numbers(n, selected, cls, disabledNo, onPick) {
   const wrap = document.createElement('div'); wrap.className = 'grid';
   for (let i = 1; i <= n; i++) {
     const b = document.createElement('button'); b.textContent = i;
+    b.setAttribute('aria-pressed', i === selected ? 'true' : 'false');
+    b.setAttribute('aria-label', `${cls === 'red' ? '我的牌' : '投票'} ${i} 號`);
     if (i === selected) b.className = cls;
     b.disabled = i === disabledNo;
     b.onclick = () => onPick(i);
@@ -85,18 +101,21 @@ function render() {
   $('myscore').textContent = self?.score ?? 0;
   const isTeller = g.storytellerId === me.id;
   if (self?.status === 'queued') {
-    $('role').textContent = '排隊中';
+    $('role').textContent = '排隊中'; $('role').hidden = false;
     $('body').innerHTML = '<p>你會從下一回合開始加入，先看看大螢幕。</p>';
     return;
   }
-  $('role').textContent = g.phase === 'lobby' || g.phase === 'ended' ? '' : (isTeller ? '說書人' : '閒家');
+  const roleText = g.phase === 'lobby' || g.phase === 'ended' ? '' : (isTeller ? '說書人' : '閒家');
+  $('role').textContent = roleText; $('role').hidden = !roleText;
   const body = $('body'); body.innerHTML = '';
+  const step = (kind, t) => { const e = document.createElement('p'); e.className = 'step'; e.innerHTML = `<span class="dot ${kind}" aria-hidden="true"></span>`; e.append(t); body.append(e); };
   const p = (t, cls) => { const e = document.createElement('p'); e.textContent = t; if (cls) e.className = cls; body.append(e); return e; };
 
   if (g.phase === 'lobby') {
     p('等主機開始…（至少 3 人）');
     const ul = document.createElement('ul');
-    ul.innerHTML = st.players.map(x => `<li class="${x.connected?'':'off'}">${x.name}${x.id===me.id?' ★':''}</li>`).join('');
+    ul.className = 'names';
+    ul.innerHTML = st.players.map(x => `<li class="${x.connected?'':'off'}">${x.name}${x.id===me.id?'（你）':''}${x.connected?'':'（離線）'}</li>`).join('');
     body.append(ul);
   } else if (g.phase === 'story') {
     const teller = st.players.find(x => x.id === g.storytellerId)?.name;
@@ -104,16 +123,17 @@ function render() {
     p(isTeller ? '蓋一張牌，說一句話' : '挑一張最像的牌，蓋著交出', 'muted');
   } else if (g.phase === 'vote') {
     p(`第 ${g.roundNo} 回合`);
-    p('① 你的牌是幾號？（紅）');
+    step('red', '① 你的牌是幾號？（紅色）');
     body.append(numbers(n, draft.card, 'red', 0, (i) => { draft.card = i; if (draft.vote === i) draft.vote = undefined; sent = false; render(); }));
     if (!isTeller) {
-      p('② 你投幾號？（綠）');
+      step('green', '② 你投幾號？（綠色）');
       body.append(numbers(n, draft.vote, 'green', draft.card ?? 0, (i) => { draft.vote = i; sent = false; render(); }));
     }
-    if (conflict) p(`牌號 ${conflict} 和別人重複，請再確認牌號`, 'err');
+    if (conflict) p(`牌號 ${conflict} 和別人重複，請再確認牌號`, 'conflict');
     const ready = draft.card && (isTeller || draft.vote);
     const send = document.createElement('button'); send.id = 'send';
-    send.textContent = sent ? '主機已收到 ✓（可修改後再送出）' : '送出';
+    send.textContent = sent ? '主機已收到（可修改後再送出）' : '送出';
+    if (sent) send.className = 'secondary';
     send.disabled = !ready;
     send.onclick = () => socket.emit('submit', { card: draft.card, vote: isTeller ? undefined : draft.vote }, (r) => {
       if (r.ok) { sent = true; conflict = r.conflicts.find(c => c.players.includes(me.id))?.cardNo ?? null; }

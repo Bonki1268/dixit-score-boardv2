@@ -4,42 +4,49 @@
 <title>Dixit 計分規則後台</title>
 <link rel="stylesheet" href="/common.css">
 <style>
- body{max-width:820px;margin-inline:auto}
- label{display:grid;grid-template-columns:1fr 160px;gap:8px;align-items:center;margin:6px 0}
- input,select{font-size:16px;padding:6px}
- fieldset{margin:12px 0;border:1px solid #ddd;border-radius:8px}
- pre{background:#f6f8fa;padding:8px;overflow:auto}
+ body{max-width:860px;margin-inline:auto;padding-bottom:var(--s5)}
+ form-row,.f{display:grid}
+ label.f{grid-template-columns:minmax(0,1fr) 160px;gap:var(--s3);align-items:center;font-weight:500;margin:0 0 var(--s2);min-height:48px}
+ label.f input,label.f select{width:100%}
+ fieldset{margin:var(--s3) 0;border:1px solid var(--border);border-radius:var(--radius);padding:var(--s3);background:var(--surface)}
+ legend{padding:0 var(--s2);font-weight:700;color:var(--accent)}
+ pre{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s3);overflow:auto}
+ #table{display:block;overflow-x:auto}
+ .sticky{position:sticky;bottom:0;background:var(--bg);padding:var(--s3) 0;display:flex;gap:var(--s3);flex-wrap:wrap;border-top:1px solid var(--border)}
+ #login{display:flex;gap:var(--s3);flex-wrap:wrap;align-items:end}
+ #login > div{flex:1;min-width:200px}
+ @media (max-width:520px){label.f{grid-template-columns:1fr}}
 </style></head>
 <body>
 <h1>計分規則後台</h1>
-<div id="login"><input id="code" inputmode="numeric" maxlength="4" placeholder="4 位數管理碼"> <button id="enter">進入</button></div>
-<p class="err" id="err"></p>
+<div id="login"><div><label for="code">4 位數管理碼</label><input id="code" inputmode="numeric" maxlength="4" autocomplete="off"></div><button id="enter">進入</button></div>
+<p class="err" id="err" role="alert"></p>
 <div id="panel" hidden>
-  <label>預設規則組
+  <label class="f">預設規則組
     <select id="preset"><option value="new">新版</option><option value="original">原版 Dixit</option><option value="custom">自訂</option></select></label>
   <fieldset><legend>說書人</legend>
-    <label>計分方式<select id="st_mode"><option value="balance">依猜中人數</option><option value="fixed">固定分數</option></select></label>
-    <label>分數倍率（依猜中人數）<input id="st_multiplier" type="number" min="0" step="any"></label>
-    <label>固定分數（部分猜中）<input id="st_fixed" type="number" min="0" step="any"></label>
-    <label>全部猜中或全沒猜中時得<input id="st_allOrNone" type="number" min="0" step="any"></label>
+    <label class="f">計分方式<select id="st_mode"><option value="balance">依猜中人數</option><option value="fixed">固定分數</option></select></label>
+    <label class="f">分數倍率（依猜中人數）<input id="st_multiplier" type="number" min="0" step="any"></label>
+    <label class="f">固定分數（部分猜中）<input id="st_fixed" type="number" min="0" step="any"></label>
+    <label class="f">全部猜中或全沒猜中時得<input id="st_allOrNone" type="number" min="0" step="any"></label>
   </fieldset>
   <fieldset><legend>閒家</legend>
-    <label>猜中得<input id="g_correct" type="number" min="0" step="any"></label>
-    <label>全部猜中或全沒猜中時每人固定得（空白＝照常計算）<input id="g_allOrNone" type="number" min="0" step="any"></label>
+    <label class="f">猜中得<input id="g_correct" type="number" min="0" step="any"></label>
+    <label class="f">全部猜中或全沒猜中時每人固定得（空白＝照常計算）<input id="g_allOrNone" type="number" min="0" step="any"></label>
   </fieldset>
   <fieldset><legend>混淆卡</legend>
-    <label>每票得<input id="d_perVote" type="number" min="0" step="any"></label>
-    <label>加分上限（空白＝無上限）<input id="d_cap" type="number" min="0" step="any"></label>
-    <label>上限從幾人開始套用（空白＝一律）<input id="d_capFromPlayers" type="number" min="0" step="any"></label>
+    <label class="f">每票得<input id="d_perVote" type="number" min="0" step="any"></label>
+    <label class="f">加分上限（空白＝無上限）<input id="d_cap" type="number" min="0" step="any"></label>
+    <label class="f">上限從幾人開始套用（空白＝一律）<input id="d_capFromPlayers" type="number" min="0" step="any"></label>
   </fieldset>
-  <label>目標分數<input id="targetScore" type="number" min="5"></label>
-  <label><span><input type="checkbox" id="recalc"> 重算已完成的回合</span><span></span></label>
-  <p><button id="previewBtn" class="secondary">預覽重算結果</button> <button id="save">儲存</button></p>
+  <label class="f">目標分數<input id="targetScore" type="number" min="5"></label>
+  <label class="f" for="recalc"><span>重算已完成的回合（套用前先預覽）</span><input type="checkbox" id="recalc"></label>
+  <div class="sticky"><button id="previewBtn" class="secondary">預覽重算結果</button><button id="save">儲存</button></div>
   <pre id="preview" hidden></pre>
 
   <h2>試算</h2>
-  <label>人數<input id="t_players" type="number" min="3" max="12" value="5"></label>
-  <label>猜中人數<input id="t_correct" type="number" min="0" value="2"></label>
+  <label class="f">人數<input id="t_players" type="number" min="3" max="12" value="5"></label>
+  <label class="f">猜中人數<input id="t_correct" type="number" min="0" value="2"></label>
   <p id="trialOut"></p>
   <table id="table"></table>
 
@@ -110,6 +117,7 @@ $('previewBtn').onclick = async () => {
 $('save').onclick = async () => {
   const r = await ask('setRules', { rules: read(), recalc: $('recalc').checked });
   $('err').textContent = r.ok ? '' : '儲存失敗：' + (r.errors ?? [{path:r.error}]).map(e => e.path).join('、');
+  $('err').style.color = r.ok ? 'var(--ok-text)' : '';
   if (r.ok) { $('err').textContent = '已儲存'; await refresh(); }
 };
 </script></body></html>

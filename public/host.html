@@ -4,29 +4,50 @@
 <title>Dixit 主機</title>
 <link rel="stylesheet" href="/common.css">
 <style>
- body{display:grid;grid-template-columns:1fr 340px;gap:32px;font-size:20px}
- h1{margin-top:0} #qr{width:340px;height:340px}
- .req{background:#fff3cd;padding:12px;margin:8px 0;border-radius:8px}.req button{margin-left:8px;font-size:16px;padding:6px 12px}
- .cards{display:flex;flex-wrap:wrap;gap:16px}
- .card{border:2px solid #ccc;border-radius:12px;padding:12px 16px;min-width:150px}
- .card.teller{border-color:#e8590c;background:#fff4e6}
- .card b{font-size:34px;display:block}
- .gain{color:#2f9e44;font-weight:bold}
- .board li{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee}
- .order button{padding:2px 8px;font-size:14px;margin-left:4px}
- .actions{margin:20px 0;display:flex;gap:12px;align-items:center}
+ body{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:var(--s5);font-size:22px;align-items:start}
+ @media (max-width:900px){body{grid-template-columns:1fr;font-size:18px}}
+ h1{font-size:2.2em;margin-bottom:var(--s2)} h2{font-size:1.4em}
+ #qr{width:min(340px,100%);aspect-ratio:1;height:auto;background:#fff;border-radius:var(--radius);padding:8px;display:block}
+ .lobby{display:flex;gap:var(--s5);flex-wrap:wrap}
+ .req{background:var(--surface-2);border:2px solid var(--accent);padding:var(--s3);margin:var(--s2) 0;border-radius:var(--radius)}
+ .req button{margin-left:var(--s2)}
+ .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:var(--s3)}
+ .card{background:var(--surface);border:2px solid var(--border);border-radius:var(--radius);padding:var(--s3)}
+ .card.teller{border-color:var(--accent);background:#2a2412}
+ .card .no{font-size:2.4em;font-weight:800;line-height:1;display:block;color:var(--accent)}
+ .card .who{font-weight:700;margin-top:var(--s2)}
+ .card .votes{font-size:.8em;color:var(--muted);margin-top:var(--s2)}
+ .actions{margin:var(--s4) 0;display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap}
+ .progress{list-style:none;padding:0;display:grid;gap:var(--s2)}
+ .progress li{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;background:var(--surface);border-radius:var(--radius);padding:8px var(--s3)}
+ .progress .name{flex:1;font-weight:600}
+ .order{list-style:none;padding:0;display:grid;gap:var(--s2)}
+ .order li{display:flex;align-items:center;gap:var(--s2);background:var(--surface);border-radius:var(--radius);padding:6px var(--s3)}
+ .order .name{flex:1}
+ aside{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s4);position:sticky;top:var(--s4)}
+ .board{list-style:none;padding:0}
+ .board li{display:flex;align-items:center;gap:var(--s3);padding:10px 0;border-bottom:1px solid var(--border)}
+ .board .rank{width:1.6em;text-align:center;color:var(--muted);font-weight:700}
+ .board li:first-child .rank{color:var(--accent)}
+ .board .name{flex:1;font-weight:600;overflow-wrap:anywhere}
+ .board .pts{font-size:1.5em;font-weight:800}
+ .board li:first-child .pts{color:var(--accent)}
+ .gains{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4)}
+ .winner{font-size:1.6em;color:var(--accent)}
+ textarea{font-family:ui-monospace,monospace;font-size:14px;min-height:120px}
 </style></head>
 <body>
 <main>
   <div id="main"></div>
-  <div id="reqs"></div>
-  <p class="err" id="err"></p>
+  <div id="reqs" aria-live="polite"></div>
+  <p class="err" id="err" role="alert"></p>
 </main>
 <aside>
   <h2>計分榜 <span class="muted" id="target"></span></h2>
-  <ol class="board" id="board" style="padding-left:24px"></ol>
+  <ol class="board" id="board"></ol>
   <details><summary>計分規則</summary><ul id="rules"></ul></details>
 </aside>
+<script src="/icons.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/rules-text.js"></script>
 <script>
@@ -66,7 +87,7 @@ socket.on('state', (s) => { st = s; render(); });
 socket.on('rules', (r) => {
   $('rules').innerHTML = describeRules(r).map(l => `<li>${l}</li>`).join('');
   $('target').textContent = `目標 ${r.targetScore}`;
-  if (toastRules) { const d=document.createElement('div'); d.className='toast'; d.textContent='計分規則已更新'; document.body.append(d); setTimeout(()=>d.remove(),2500); }
+  if (toastRules) { const d=document.createElement('div'); d.className='toast'; d.setAttribute('role','status'); d.textContent='計分規則已更新'; document.body.append(d); setTimeout(()=>d.remove(),2500); }
   toastRules = true;
 });
 socket.on('rejoinRequest', ({ requestId, name }) => {
@@ -84,40 +105,48 @@ function render() {
   if (!st) return;
   const g = st.game, main = $('main');
   const board = [...st.players].sort((a, b) => b.score - a.score || a.seat - b.seat);
-  $('board').innerHTML = board.map(p => `<li class="${p.connected?'':'off'}"><span>${p.name}${g.storytellerId===p.id?' 🎤':''}${p.status==='queued'?'（下回合加入）':p.status==='left'?'（已離開）':''}</span><b>${p.score}</b></li>`).join('');
+  $('board').innerHTML = board.map((p, i) => `<li class="${p.connected?'':'off'}"><span class="rank num">${i + 1}</span><span class="name">${p.name}${g.storytellerId===p.id && !['lobby','ended'].includes(g.phase)?` <span class="chip role">${icon('mic')}說書人</span>`:''}${p.status==='queued'?'（下回合加入）':p.status==='left'?'（已離開）':''}</span><b class="pts num">${p.score}</b></li>`).join('');
   const button = (label, fn, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; };
 
   if (g.phase === 'lobby') {
-    main.innerHTML = `<h1>掃 QR code 加入</h1><div style="display:flex;gap:32px;flex-wrap:wrap">
-      <div><img id="qr" alt="QR code" src="${info?.qr ?? ''}"><p>${info?.joinUrl ?? ''}</p><select id="ips"></select></div>
-      <div><h2>已加入（${st.players.length}）　座位順序</h2><ol id="order" class="order"></ol></div></div><div class="actions" id="act"></div>`;
+    main.innerHTML = `<h1>掃 QR code 加入</h1><div class="lobby">
+      <div><img id="qr" alt="加入遊戲的 QR code，網址 ${info?.joinUrl ?? ''}" src="${info?.qr ?? ''}"><p class="num" style="margin-top:12px">${info?.joinUrl ?? ''}</p>
+      <label for="ips" id="ipsLabel">選擇網路</label><select id="ips"></select></div>
+      <div style="flex:1;min-width:260px"><h2>已加入（${st.players.length}）　座位順序</h2><ol id="order" class="order"></ol></div></div><div class="actions" id="act"></div>`;
     const sel = $('ips');
     if (info && info.addresses.length > 1) {
       sel.innerHTML = info.addresses.map(a => `<option value="${a.address}">${a.name} ${a.address}</option>`).join('');
       sel.value = ip ?? info.addresses[0].address; sel.onchange = () => { ip = sel.value; loadInfo(); };
-    } else sel.hidden = true;
+    } else { sel.hidden = true; $('ipsLabel').hidden = true; }
     const ol = $('order'); const ids = st.players.map(p => p.id);
+    if (!st.players.length) ol.innerHTML = '<li class="muted">等待玩家掃碼加入…</li>';
     st.players.forEach((p, i) => {
       const li = document.createElement('li'); li.className = p.connected ? '' : 'off';
-      li.append(`${p.name} `);
+      const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = `${i + 1}. ${p.name}${p.connected ? '' : '（離線）'}`; li.append(nm);
       const move = (d) => { const a = [...ids]; [a[i], a[i + d]] = [a[i + d], a[i]]; act('reorder', { ids: a }); };
-      if (i > 0) li.append(button('↑', () => move(-1), 'secondary'));
-      if (i < ids.length - 1) li.append(button('↓', () => move(1), 'secondary'));
-      li.append(button('踢出', () => kick(p), 'secondary'));
+      const mk = (label, aria, fn, cls) => { const b = button(label, fn, cls); b.setAttribute('aria-label', aria); return b; };
+      if (i > 0) li.append(mk('↑', `${p.name} 往前`, () => move(-1), 'secondary small'));
+      if (i < ids.length - 1) li.append(mk('↓', `${p.name} 往後`, () => move(1), 'secondary small'));
+      li.append(button('踢出', () => kick(p), 'secondary small'));
       ol.append(li);
     });
-    $('act').append(button('開始', () => act('advance', { action: 'start' })));
+    const start = button('開始', () => act('advance', { action: 'start' }));
+    start.disabled = st.players.length < 3;
+    $('act').append(start);
+    if (start.disabled) { const h = document.createElement('span'); h.className = 'muted'; h.textContent = '至少 3 人才能開始'; $('act').append(h); }
   } else if (g.phase === 'story') {
-    main.innerHTML = `<h1>第 ${g.roundNo} 回合</h1><h2>說書人：${nameOf(g.storytellerId)}</h2>
-      <p>說書人蓋一張牌並說一句話，其他人各蓋一張最像的牌。主持人把牌洗好翻開排好後按下面的按鈕。</p><div class="actions" id="act"></div>`;
+    main.innerHTML = `<h1>第 ${g.roundNo} 回合</h1><h2>${icon('mic')} 說書人：${nameOf(g.storytellerId)}</h2>
+      <p class="muted">說書人蓋一張牌並說一句話，其他人各蓋一張最像的牌。主持人把牌洗好翻開排好後按下面的按鈕。</p><div class="actions" id="act"></div>`;
     $('act').append(button('牌已翻開', () => act('advance', { action: 'cardsRevealed' })));
   } else if (g.phase === 'vote') {
-    main.innerHTML = `<h1>第 ${g.roundNo} 回合：選牌與投票</h1><h2>說書人：${nameOf(g.storytellerId)}</h2>
-      <ul id="prog" style="list-style:none;padding:0"></ul><div class="actions" id="act"></div>`;
+    main.innerHTML = `<h1>第 ${g.roundNo} 回合：選牌與投票</h1><h2>${icon('mic')} 說書人：${nameOf(g.storytellerId)}　<span class="chip num">已送出 ${g.submitted.length} / ${st.players.filter(x => x.status === 'active').length}</span></h2>
+      <ul id="prog" class="progress"></ul><div class="actions" id="act"></div>`;
     for (const p of st.players.filter(x => x.status === 'active')) {
       const li = document.createElement('li');
-      li.append(`${g.submitted.includes(p.id) ? '✅' : '⌛'} ${p.name}${p.connected ? '' : '（離線）'} `);
-      li.append(button('代填', () => proxy(p), 'secondary'), button('踢出', () => kick(p), 'secondary'));
+      const done = g.submitted.includes(p.id);
+      li.innerHTML = `<span class="chip ${done ? 'ok' : ''}">${icon(done ? 'check' : 'clock')}${done ? '已送出' : '等待中'}</span>`;
+      const nm = document.createElement('span'); nm.className = 'name'; nm.textContent = `${p.name}${p.connected ? '' : '（離線）'}`; li.append(nm);
+      li.append(button('代填', () => proxy(p), 'secondary small'), button('踢出', () => kick(p), 'secondary small'));
       $('prog').append(li);
     }
     $('act').append(button('揭曉（沒送出的當作沒投票）', () => act('reveal', { force: true }), 'secondary'));
@@ -128,19 +157,20 @@ function render() {
     for (let no = 1; no <= n; no++) {
       const owner = ownerOf[no];
       const voters = Object.entries(r.voteOf).filter(([, v]) => v === no).map(([id]) => nameOf(id));
-      html += `<div class="card ${owner === g.storytellerId ? 'teller' : ''}"><b>${no}</b>${owner ? nameOf(owner) : '（無人）'}${owner === g.storytellerId ? ' 🎤' : ''}
-        <div class="muted">${voters.length ? '投給它：' + voters.join('、') : '沒有人投'}</div></div>`;
+      const isT = owner === g.storytellerId;
+      html += `<div class="card ${isT ? 'teller' : ''}"><span class="no num">${no}</span><div class="who">${owner ? nameOf(owner) : '（無人）'}${isT ? ` <span class="chip role">${icon('mic')}說書人</span>` : ''}</div>
+        <div class="votes">${voters.length ? '投給它：' + voters.join('、') : '沒有人投'}</div></div>`;
     }
-    html += `</div><h3>本回合得分</h3><p>${st.players.map(p => `${p.name} <span class="gain">+${r.gain[p.id] ?? 0}</span>`).join('　')}</p><div class="actions" id="act"></div>`;
+    html += `</div><h3 style="margin-top:24px">本回合得分</h3><div class="gains">${st.players.filter(p => p.id in r.gain).map(p => `<span>${p.name} <span class="gain num">+${r.gain[p.id] ?? 0}</span></span>`).join('')}</div><div class="actions" id="act"></div>`;
     main.innerHTML = html;
     $('act').append(button('下一回合', () => act('advance', { action: 'next' })), button('復原本回合', () => undo(), 'secondary'));
   } else if (g.phase === 'ended') {
-    main.innerHTML = `<h1>🎉 遊戲結束</h1><h2>獲勝：${g.winners.map(nameOf).join('、')}</h2><div class="actions" id="act"></div>`;
+    main.innerHTML = `<h1>遊戲結束</h1><h2 class="winner">${icon('trophy')} 獲勝：${g.winners.map(nameOf).join('、')}</h2><div class="actions" id="act"></div>`;
     $('act').append(button('復原最後一回合', () => undo(), 'secondary'));
   }
   const bar = document.createElement('div'); bar.className = 'actions';
   bar.append(button('匯出紀錄', exportTsv, 'secondary'), button('計分規則設定', () => window.open('/admin', '_blank'), 'secondary'));
   main.append(bar);
-  if (exported) { const ta = document.createElement('textarea'); ta.value = exported; ta.readOnly = true; ta.rows = 8; ta.style.width = '100%'; main.append(ta); }
+  if (exported) { const ta = document.createElement('textarea'); ta.value = exported; ta.readOnly = true; ta.rows = 8; ta.setAttribute('aria-label', '匯出內容'); main.append(ta); }
 }
 </script></body></html>

@@ -1,8 +1,68 @@
+/* Dixit 計分板：牌桌綠＋金色，深色底。字型用系統字型，完全離線可用。 */
+:root{
+  --bg:#0f172a; --surface:#192134; --surface-2:#243049; --text:#f8fafc; --muted:#a8b3c7;
+  --primary:#15803d; --primary-press:#166534; --accent:#f59e0b; --on-accent:#111827;
+  --danger:#dc2626; --danger-text:#fca5a5; --ok-text:#86efac; --border:rgba(255,255,255,.16); --focus:#fbbf24;
+  --radius:14px; --s1:4px; --s2:8px; --s3:16px; --s4:24px; --s5:32px;
+  --ease:150ms ease-out;
+}
 *{box-sizing:border-box}
-body{font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:20px;color:#222}
-button{font-size:18px;padding:12px 16px;border:0;border-radius:10px;background:#3b5bdb;color:#fff;cursor:pointer}
-button:disabled{background:#ccc;color:#888;cursor:not-allowed}
-button.secondary{background:#e9ecef;color:#222}
-.off{opacity:.45}.err{color:#c00;min-height:1.4em}.muted{color:#777}
-.toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;z-index:9}
-table{border-collapse:collapse}td,th{padding:6px 12px;border-bottom:1px solid #ddd;text-align:left}
+html{color-scheme:dark}
+body{margin:0;padding:var(--s4);min-height:100dvh;background:var(--bg);color:var(--text);
+  font:16px/1.6 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+h1,h2,h3{line-height:1.25;margin:0 0 var(--s3);text-wrap:balance}
+h1{font-size:1.75em} h2{font-size:1.3em} h3{font-size:1.1em}
+p{margin:0 0 var(--s3)}
+ul,ol{margin:0 0 var(--s3);padding-left:1.4em}
+b,strong{font-weight:700}
+a{color:var(--accent)}
+.muted{color:var(--muted)}
+.err{color:var(--danger-text);min-height:1.6em;margin:var(--s2) 0}
+.num{font-variant-numeric:tabular-nums}
+.hidden,[hidden]{display:none!important}
+
+/* 圖示（內嵌 SVG，隨文字顏色與大小） */
+.icon{width:1.1em;height:1.1em;vertical-align:-.18em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* 按鈕：每個至少 48px 高，焦點清楚 */
+button{font:inherit;font-weight:600;min-height:48px;padding:10px 20px;border:1px solid transparent;border-radius:var(--radius);
+  background:var(--primary);color:#fff;cursor:pointer;touch-action:manipulation;
+  transition:background-color var(--ease),transform var(--ease),opacity var(--ease)}
+button:hover{background:var(--primary-press)}
+button:active{transform:scale(.97)}
+button.secondary{background:var(--surface-2);border-color:var(--border);color:var(--text)}
+button.secondary:hover{background:#2e3d5c}
+button.danger{background:var(--danger)}
+button.small{min-height:44px;padding:6px 14px;font-size:.9em}
+button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+/* 表單：16px 以上避免 iOS 自動放大 */
+label{display:block;font-weight:600;margin-bottom:var(--s2)}
+input,select,textarea{font:inherit;min-height:48px;width:100%;padding:10px 14px;border-radius:var(--radius);
+  border:1px solid var(--border);background:var(--surface);color:var(--text)}
+input[type=checkbox]{width:24px;min-height:24px;height:24px;accent-color:var(--primary)}
+::placeholder{color:#8190a8}
+
+/* 卡片與標籤 */
+.card-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s3)}
+.row{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.chip{display:inline-flex;align-items:center;gap:var(--s2);padding:4px 12px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);font-size:.9em}
+.chip.ok{color:var(--ok-text);border-color:rgba(134,239,172,.45)}
+.chip.role{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:700}
+.off{opacity:.55}
+.gain{color:var(--ok-text);font-weight:700}
+
+details{margin-top:var(--s4)}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+
+table{border-collapse:collapse;width:100%}
+td,th{padding:8px 12px;border-bottom:1px solid var(--border);text-align:left;font-variant-numeric:tabular-nums}
+
+.toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--accent);color:var(--on-accent);
+  padding:10px 20px;border-radius:999px;font-weight:700;z-index:100;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+
+@media (prefers-reduced-motion:reduce){
+  *{transition-duration:.01ms!important;animation-duration:.01ms!important}
+  button:active{transform:none}
+}
