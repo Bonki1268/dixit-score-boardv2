@@ -2,19 +2,28 @@ import { score } from './score.js';
 import { validateRound } from './validate.js';
 
 /** 回合流程：lobby → story → vote → reveal → (story | ended) */
-export function createGame({ room, rules }) {
+export function createGame({ room, rules, snapshot }) {
   let phase = 'lobby';
   let roundNo = 0;
-  let storytellerIdx = 0;
+  let tellerId = null;
+  let tellerSeat = -1;
   let cardOf = {};
   let voteOf = {};
   let reveal = null;
   let winners = [];
   const history = [];
 
-  const players = () => room.state().players;
+  if (snapshot) {
+    ({ phase, roundNo, tellerId, tellerSeat, cardOf, voteOf, reveal, winners } = structuredClone(snapshot));
+    history.push(...structuredClone(snapshot.history));
+  }
+
+  const players = () => room.state().players.filter((p) => p.status === 'active');
   const ids = () => players().map((p) => p.id);
-  const storytellerId = () => players()[storytellerIdx % players().length]?.id ?? null;
+  const storytellerId = () => tellerId;
+  const setTeller = (p) => { tellerId = p?.id ?? null; tellerSeat = p?.seat ?? tellerSeat; };
+  /** 座位在目前說書人之後的第一位（沒有就回到第一位）。 */
+  const nextTeller = () => players().find((p) => p.seat > tellerSeat) ?? players()[0];
   const submittedIds = () =>
     ids().filter((id) => id in cardOf && (id === storytellerId() || id in voteOf));
 
@@ -26,13 +35,28 @@ export function createGame({ room, rules }) {
   const syncPhase = () => room.setPhase(phase);
   const resetRound = () => { cardOf = {}; voteOf = {}; reveal = null; };
 
+  /** 離開／踢出共用：人數檢查、處理進行中的回合。 */
+  function removeFrom(playerId, doRemove) {
+    const target = room.state().players.find((p) => p.id === playerId);
+    if (!target) return { ok: false, error: 'notFound' };
+    const running = !['lobby', 'ended'].includes(phase);
+    if (running && target.status === 'active' && players().length <= 3) return { ok: false, error: 'tooFewPlayers' };
+    const wasTeller = playerId === tellerId;
+    doRemove(playerId);
+    if (phase === 'vote') { cardOf = {}; voteOf = {}; }
+    if ((phase === 'story' || phase === 'vote') && wasTeller) {
+      setTeller(nextTeller()); phase = 'story'; resetRound(); syncPhase();
+    }
+    return { ok: true };
+  }
+
   const game = {
     get rules() { return rules; },
 
     start() {
       if (phase !== 'lobby') return { ok: false, error: 'wrongPhase' };
       if (players().length < 3) return { ok: false, error: 'notEnoughPlayers' };
-      phase = 'story'; roundNo = 1; storytellerIdx = 0; resetRound(); syncPhase();
+      phase = 'story'; roundNo = 1; tellerSeat = -1; setTeller(nextTeller()); resetRound(); syncPhase();
       return { ok: true };
     },
 
@@ -47,7 +71,8 @@ export function createGame({ room, rules }) {
           winners = players().filter((p) => p.score === top).map((p) => p.id);
           phase = 'ended';
         } else {
-          phase = 'story'; roundNo++; storytellerIdx = (storytellerIdx + 1) % players().length; resetRound();
+          room.activateQueued();
+          phase = 'story'; roundNo++; setTeller(nextTeller()); resetRound();
         }
         syncPhase();
         return { ok: true };
@@ -57,7 +82,10 @@ export function createGame({ room, rules }) {
 
     submit(playerId, { card, vote } = {}) {
       if (phase !== 'vote') return { ok: false, error: 'wrongPhase' };
-      if (!ids().includes(playerId)) return { ok: false, error: 'unknownPlayer' };
+      if (!ids().includes(playerId)) {
+        const known = room.state().players.some((p) => p.id === playerId);
+        return { ok: false, error: known ? 'notActive' : 'unknownPlayer' };
+      }
       const n = players().length;
       const inRange = (x) => Number.isInteger(x) && x >= 1 && x <= n;
       if (!inRange(card)) return { ok: false, error: 'cardOutOfRange' };
@@ -100,6 +128,34 @@ export function createGame({ room, rules }) {
     },
 
     history: () => history,
+
+    /** 復原上一回合：扣回分數，回到該回合的投票階段（選擇保留，可修改後重新揭曉）。 */
+    undo() {
+      const last = history.at(-1);
+      if (!['reveal', 'ended'].includes(phase) || !last || last.no !== roundNo) {
+        return { ok: false, error: 'nothingToUndo' };
+      }
+      for (const [id, g] of Object.entries(last.gain)) room.addScore(id, -g);
+      history.pop();
+      cardOf = structuredClone(last.cardOf); voteOf = structuredClone(last.voteOf);
+      reveal = null; winners = [];
+      phase = 'vote'; syncPhase();
+      return { ok: true };
+    },
+
+    /** 玩家離開（分數保留）。 */
+    leave(playerId) {
+      return removeFrom(playerId, (id) => room.leave(id));
+    },
+
+    /** 主機踢出玩家（從名單移除）。 */
+    kick(playerId) {
+      return removeFrom(playerId, (id) => room.remove(id));
+    },
+
+    snapshot() {
+      return structuredClone({ phase, roundNo, tellerId, tellerSeat, cardOf, voteOf, reveal, winners, history });
+    },
 
     /** 用新規則重算已完成回合，回傳 { 玩家: {before, after} }；不改動任何資料。 */
     previewRecalc(newRules) {

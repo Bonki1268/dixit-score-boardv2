@@ -2,12 +2,26 @@ import { randomUUID, randomBytes } from 'node:crypto';
 
 const MAX_NAME = 12;
 
-export function createRoom({ code = randomBytes(2).toString('hex').toUpperCase() } = {}) {
-  const room = { code, phase: 'lobby', targetScore: 30 };
-  const players = [];
+/**
+ * 玩家 status：active 參與回合；queued 下一回合才加入；left 已離開（分數保留）。
+ */
+export function createRoom({ code, snapshot } = {}) {
+  const room = snapshot
+    ? { ...snapshot.room }
+    : { code: code ?? randomBytes(2).toString('hex').toUpperCase(), phase: 'lobby', targetScore: 30 };
+  const players = snapshot
+    ? snapshot.players.map((p) => ({ ...p, connected: false }))
+    : [];
 
   const newToken = () => randomBytes(16).toString('hex');
   const byId = (id) => players.find((p) => p.id === id);
+  const inLobby = () => room.phase === 'lobby';
+  const rejoinStatus = (p) => {
+    if (p.status === 'left') p.status = inLobby() ? 'active' : 'queued';
+  };
+  const compact = () => {
+    [...players].sort((a, b) => a.seat - b.seat).forEach((p, i) => { p.seat = i; });
+  };
 
   return {
     join(rawName) {
@@ -20,7 +34,8 @@ export function createRoom({ code = randomBytes(2).toString('hex').toUpperCase()
           : { ok: false, error: 'needsApproval', playerId: same.id };
       }
       const player = {
-        id: randomUUID(), name, seat: players.length, score: 0, token: newToken(), connected: true,
+        id: randomUUID(), name, seat: players.reduce((m, p) => Math.max(m, p.seat + 1), 0), score: 0,
+        token: newToken(), connected: true, status: inLobby() ? 'active' : 'queued',
       };
       players.push(player);
       return { ok: true, player };
@@ -30,6 +45,7 @@ export function createRoom({ code = randomBytes(2).toString('hex').toUpperCase()
       const player = players.find((p) => p.token === token);
       if (!player) return { ok: false, error: 'badToken' };
       player.connected = true;
+      rejoinStatus(player);
       return { ok: true, player };
     },
 
@@ -39,7 +55,31 @@ export function createRoom({ code = randomBytes(2).toString('hex').toUpperCase()
       if (!player) return { ok: false, error: 'notFound' };
       player.token = newToken();
       player.connected = true;
+      rejoinStatus(player);
       return { ok: true, player };
+    },
+
+    /** 踢出：完全移除（大廳時重新編號座位）。 */
+    remove(playerId) {
+      const i = players.findIndex((p) => p.id === playerId);
+      if (i < 0) return { ok: false, error: 'notFound' };
+      players.splice(i, 1);
+      if (inLobby()) compact();
+      return { ok: true };
+    },
+
+    /** 離開：大廳＝移除；遊戲中＝標為 left，分數保留。 */
+    leave(playerId) {
+      const p = byId(playerId);
+      if (!p) return { ok: false, error: 'notFound' };
+      if (inLobby()) return this.remove(playerId);
+      p.status = 'left';
+      p.connected = false;
+      return { ok: true };
+    },
+
+    activateQueued() {
+      for (const p of players) if (p.status === 'queued') p.status = 'active';
     },
 
     addScore(playerId, delta) {
@@ -74,8 +114,13 @@ export function createRoom({ code = randomBytes(2).toString('hex').toUpperCase()
         room: { ...room },
         players: [...players]
           .sort((a, b) => a.seat - b.seat)
-          .map(({ id, name, seat, score, connected }) => ({ id, name, seat, score, connected })),
+          .map(({ id, name, seat, score, connected, status }) => ({ id, name, seat, score, connected, status })),
       };
+    },
+
+    /** 完整存檔（含 token，讓玩家重開後能用原 token 接回）。 */
+    snapshot() {
+      return { room: { ...room }, players: players.map((p) => ({ ...p })) };
     },
   };
 }

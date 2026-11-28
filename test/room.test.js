@@ -71,7 +71,7 @@ describe('room — 狀態輸出', () => {
     room.join('小明');
     const s = room.state();
     expect(s.room).toMatchObject({ code: '7K3P', phase: 'lobby' });
-    expect(s.players).toEqual([{ id: expect.any(String), name: '小明', seat: 0, score: 0, connected: true }]);
+    expect(s.players).toEqual([{ id: expect.any(String), name: '小明', seat: 0, score: 0, connected: true, status: 'active' }]);
     expect(JSON.stringify(s)).not.toContain('token');
   });
 
