@@ -188,3 +188,37 @@ describe('強制結束（F12）', () => {
     expect(game.publicState().phase).toBe('vote');
   });
 });
+
+describe('開新的一局（F13）', () => {
+  it('結束後開新局：回到大廳、分數歸零、紀錄清空、玩家留下、已離開的移除', () => {
+    const { room, ids, game, play5 } = setup();
+    toVote(game); play5(); game.advance('next');
+    game.leave(ids.D);
+    game.forceEnd();
+    expect(game.newGame()).toMatchObject({ ok: true });
+    expect(game.publicState()).toMatchObject({ phase: 'lobby', roundNo: 0 });
+    expect(game.history()).toHaveLength(0);
+    const ps = room.state().players;
+    expect(ps.map((p) => p.name)).toEqual(['S', 'A', 'B', 'C']);
+    expect(ps.every((p) => p.score === 0 && p.status === 'active')).toBe(true);
+    expect(ps.map((p) => p.seat)).toEqual([0, 1, 2, 3]);
+    expect(room.state().room.phase).toBe('lobby');
+  });
+
+  it('新局可以重新開始並正常進行；排隊中的人直接變成正式玩家', () => {
+    const { room, game, sub, play5 } = setup(['S', 'A', 'B', 'C']);
+    game.start(); game.advance('cardsRevealed');
+    const late = room.join('Late').player; // 遊戲中加入 → queued
+    game.forceEnd(); game.newGame();
+    expect(room.state().players.find((p) => p.id === late.id).status).toBe('active');
+    expect(game.start().ok).toBe(true);
+    expect(game.publicState().roundNo).toBe(1);
+  });
+
+  it('只有「已結束」才能開新局', () => {
+    const { game } = setup();
+    expect(game.newGame()).toMatchObject({ ok: false, error: 'wrongPhase' });
+    game.start();
+    expect(game.newGame()).toMatchObject({ ok: false, error: 'wrongPhase' });
+  });
+});

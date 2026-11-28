@@ -182,6 +182,7 @@ function render() {
   } else if (g.phase === 'ended') {
     main.innerHTML = `<div class="head"><h1>遊戲結束</h1></div><h2 class="winner">${icon('trophy')} 獲勝：${g.winners.map(nameOf).join('、')}</h2>
       <ol class="final">${board.map((p, i) => `<li class="${g.winners.includes(p.id) ? 'win' : ''}"><span class="rank num">${i + 1}</span><span class="name">${p.name}</span><b class="pts num">${p.score}</b></li>`).join('')}</ol><div class="actions" id="act"></div>`;
+    $('act').append(button('開新的一局', () => { if (confirm('開新的一局？分數會全部歸零，玩家保留。')) act('newGame', {}); }));
     if (g.reveal) $('act').append(button('復原最後一回合', () => undo(), 'secondary'));
   }
   const bar = document.createElement('div'); bar.className = 'toolbar';

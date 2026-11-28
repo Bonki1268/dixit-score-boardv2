@@ -77,6 +77,20 @@ describe('主機修正（F11）', () => {
     expect(g.winners.length).toBeGreaterThan(0);
   });
 
+  it('開新局：只有主機能做，所有人回到大廳且分數歸零', async () => {
+    const { host, players: P } = await lobby();
+    await startVote(host); await playRound(P);
+    expect(await ask(host, 'newGame', {})).toMatchObject({ ok: false, error: 'wrongPhase' });
+    await ask(host, 'forceEnd', {});
+    expect(await ask(P.S.s, 'newGame', {})).toMatchObject({ ok: false, error: 'forbidden' });
+    expect(await ask(host, 'newGame', {})).toMatchObject({ ok: true });
+    await sleep(30);
+    const st = lastState(P.A);
+    expect(st.game.phase).toBe('lobby');
+    expect(st.players.every((p) => p.score === 0)).toBe(true);
+    expect(await ask(host, 'advance', { action: 'start' })).toMatchObject({ ok: true });
+  });
+
   it('踢人：被踢的人收到 kicked，從名單消失，token 失效', async () => {
     const { host, players: P, url } = await lobby();
     const kicked = once(P.D.s, 'kicked');

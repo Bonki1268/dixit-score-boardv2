@@ -82,6 +82,14 @@ export function createRoom({ code, snapshot } = {}) {
       for (const p of players) if (p.status === 'queued') p.status = 'active';
     },
 
+    /** 開新局：移除已離開的人，其餘全部回到 active、分數歸零、座位重新編號，回到大廳。 */
+    resetForNewGame() {
+      for (let i = players.length - 1; i >= 0; i--) if (players[i].status === 'left') players.splice(i, 1);
+      for (const p of players) { p.status = 'active'; p.score = 0; }
+      compact();
+      room.phase = 'lobby';
+    },
+
     addScore(playerId, delta) {
       const p = byId(playerId);
       if (p) p.score += delta;

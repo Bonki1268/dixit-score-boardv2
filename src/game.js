@@ -152,6 +152,15 @@ export function createGame({ room, rules, snapshot }) {
       return { ok: true };
     },
 
+    /** 結束後開新局：同一批玩家、分數歸零、回到大廳（規則沿用）。 */
+    newGame() {
+      if (phase !== 'ended') return { ok: false, error: 'wrongPhase' };
+      room.resetForNewGame();
+      phase = 'lobby'; roundNo = 0; tellerId = null; tellerSeat = -1; winners = [];
+      resetRound(); history.length = 0;
+      return { ok: true };
+    },
+
     /** 玩家離開（分數保留）。 */
     leave(playerId) {
       return removeFrom(playerId, (id) => room.leave(id));

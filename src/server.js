@@ -159,6 +159,11 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
       if (r.ok) broadcast();
       ack(r);
     }));
+    socket.on('newGame', guard(isHost, (_p, ack) => {
+      const r = game.newGame();
+      if (r.ok) broadcast();
+      ack(r);
+    }));
     socket.on('kick', guard(isHost, ({ playerId }, ack) => {
       const target = playerSocket.get(playerId);
       const r = game.kick(playerId);
