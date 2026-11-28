@@ -83,7 +83,12 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
 
   app.use(express.static(PUBLIC, { index: false }));
   app.get('/join', (_req, res) => res.sendFile(path.join(PUBLIC, 'join.html')));
-  app.get('/admin', (_req, res) => res.sendFile(path.join(PUBLIC, 'admin.html')));
+  app.get('/admin', (req, res) => {
+    // 主機本機開啟時帶入金鑰（自動登入）；其他裝置要輸入管理碼
+    const key = isLoopback(req.socket.remoteAddress) ? hostKey : '';
+    const html = fs.readFileSync(path.join(PUBLIC, 'admin.html'), 'utf8').replaceAll('__HOST_KEY__', key);
+    res.type('html').send(html);
+  });
   app.get('/api/presets', (_req, res) => res.json(PRESETS));
   app.get('/host', (req, res) => {
     if (!isLoopback(req.socket.remoteAddress)) return res.status(403).send('只有主機本身能開啟 /host');
@@ -188,8 +193,8 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
       ack(r);
     });
 
-    socket.on('adminLogin', ({ code } = {}, ack = () => {}) => {
-      if (code !== adminCode) return ack({ ok: false, error: 'badCode' });
+    socket.on('adminLogin', ({ code, hostKey: key } = {}, ack = () => {}) => {
+      if (code !== adminCode && !(key && key === hostKey)) return ack({ ok: false, error: 'badCode' });
       admins.add(socket.id);
       ack({ ok: true });
     });

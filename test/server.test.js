@@ -27,7 +27,9 @@ describe('HTTP', () => {
   it('/join 與 /host 可開啟；/api/info 給出區網網址與 QR', async () => {
     const srv = await boot();
     expect((await fetch(`http://127.0.0.1:${srv.port}/join`)).status).toBe(200);
-    expect((await fetch(`http://127.0.0.1:${srv.port}/admin`)).status).toBe(200);
+    const admin = await fetch(`http://127.0.0.1:${srv.port}/admin`);
+    expect(admin.status).toBe(200);
+    expect(await admin.text()).toContain(srv.hostKey); // 主機本機開啟時帶入金鑰，可自動登入
     const presets = await (await fetch(`http://127.0.0.1:${srv.port}/api/presets`)).json();
     expect(Object.keys(presets)).toEqual(['new', 'original']);
     const host = await fetch(`http://127.0.0.1:${srv.port}/host`);
@@ -148,5 +150,15 @@ describe('Socket：加入與重連', () => {
     again.once('joined', () => (joinedEarly = true));
     await new Promise((r) => setTimeout(r, 100));
     expect(joinedEarly).toBe(false);
+  });
+});
+
+describe('管理員登入', () => {
+  it('主機金鑰可以直接登入後台（不用管理碼）；錯誤金鑰不行', async () => {
+    const srv = await boot();
+    const a = client(srv);
+    expect(await new Promise((r) => a.emit('adminLogin', { hostKey: 'bad' }, r))).toMatchObject({ ok: false });
+    expect(await new Promise((r) => a.emit('adminLogin', { hostKey: srv.hostKey }, r))).toMatchObject({ ok: true });
+    expect(await new Promise((r) => a.emit('adminInfo', {}, r))).toMatchObject({ ok: true });
   });
 });

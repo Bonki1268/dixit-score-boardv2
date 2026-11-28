@@ -139,7 +139,7 @@ function render() {
     $('act').append(button('復原最後一回合', () => undo(), 'secondary'));
   }
   const bar = document.createElement('div'); bar.className = 'actions';
-  bar.append(button('匯出紀錄', exportTsv, 'secondary'));
+  bar.append(button('匯出紀錄', exportTsv, 'secondary'), button('計分規則設定', () => window.open('/admin', '_blank'), 'secondary'));
   main.append(bar);
   if (exported) { const ta = document.createElement('textarea'); ta.value = exported; ta.readOnly = true; ta.rows = 8; ta.style.width = '100%'; main.append(ta); }
 }

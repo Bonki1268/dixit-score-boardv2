@@ -52,10 +52,16 @@ const ask = (ev, p) => new Promise((res) => socket.emit(ev, p, res));
 const PRESETS = {};
 let rules = null;
 
-$('enter').onclick = async () => {
-  const r = await ask('adminLogin', { code: $('code').value });
-  if (!r.ok) { $('err').textContent = '管理碼錯誤'; return; }
+const HOST_KEY = '__HOST_KEY__';
+async function login(payload) {
+  const r = await ask('adminLogin', payload);
+  if (!r.ok) return false;
   $('login').hidden = true; $('err').textContent = ''; $('panel').hidden = false; await refresh();
+  return true;
+}
+socket.on('connect', () => { if (HOST_KEY) login({ hostKey: HOST_KEY }); });
+$('enter').onclick = async () => {
+  if (!(await login({ code: $('code').value }))) $('err').textContent = '管理碼錯誤';
 };
 const num = (id) => $(id).value === '' ? null : Number($(id).value);
 const FIELDS = { st_mode:['storyteller','mode'], st_multiplier:['storyteller','multiplier'], st_fixed:['storyteller','fixed'],
