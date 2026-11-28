@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dixit 主機</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;padding:32px;display:flex;gap:48px;flex-wrap:wrap}
+ img{width:360px;height:360px} li{font-size:24px;padding:4px 0} .off{opacity:.45}
+ .req{background:#fff3cd;padding:12px;margin:8px 0;border-radius:8px}
+ .req button{margin-left:8px;font-size:16px}
+</style></head>
+<body>
+<div>
+  <h1>掃 QR code 加入</h1>
+  <img id="qr" alt="QR code">
+  <p id="url"></p>
+  <select id="ips" hidden></select>
+</div>
+<div>
+  <h2>已加入（<span id="count">0</span>）</h2>
+  <ul id="list"></ul>
+  <div id="reqs"></div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const $ = (id) => document.getElementById(id);
+socket.on('connect', () => socket.emit('hostHello', { key: '__HOST_KEY__' }));
+
+async function loadInfo(ip) {
+  const info = await (await fetch('/api/info' + (ip ? '?ip=' + ip : ''))).json();
+  $('qr').src = info.qr; $('url').textContent = info.joinUrl;
+  if (info.addresses.length > 1) {
+    $('ips').hidden = false;
+    $('ips').innerHTML = info.addresses.map(a => `<option value="${a.address}">${a.name} ${a.address}</option>`).join('');
+    $('ips').value = ip ?? info.addresses[0].address;
+  }
+}
+$('ips').onchange = () => loadInfo($('ips').value);
+loadInfo();
+
+socket.on('state', (s) => {
+  $('count').textContent = s.players.length;
+  $('list').innerHTML = '';
+  for (const p of s.players) {
+    const li = document.createElement('li');
+    li.textContent = `${p.seat + 1}. ${p.name}${p.connected ? '' : '（離線）'}`;
+    if (!p.connected) li.className = 'off';
+    $('list').append(li);
+  }
+});
+socket.on('rejoinRequest', ({ requestId, name }) => {
+  const d = document.createElement('div'); d.className = 'req';
+  d.append(`「${name}」要接回原本的分數 `);
+  for (const [label, ev] of [['同意', 'approveRejoin'], ['拒絕', 'denyRejoin']]) {
+    const b = document.createElement('button'); b.textContent = label;
+    b.onclick = () => { socket.emit(ev, { requestId }); d.remove(); };
+    d.append(b);
+  }
+  $('reqs').append(d);
+});
+</script></body></html>

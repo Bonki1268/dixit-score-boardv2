@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dixit 加入</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;padding:24px;max-width:420px;margin-inline:auto}
+ input,button{font-size:18px;padding:12px;width:100%;box-sizing:border-box;margin-top:12px}
+ .err{color:#c00;min-height:1.4em}
+ li{padding:4px 0} .off{opacity:.45}
+</style></head>
+<body>
+<h1>Dixit 計分</h1>
+<div id="form">
+  <input id="name" maxlength="12" placeholder="輸入你的姓名（12 字內）" autocomplete="off">
+  <button id="go">加入</button>
+</div>
+<p class="err" id="err"></p>
+<div id="lobby" hidden><p>你是 <b id="me"></b>，等主機開始…</p><ul id="list"></ul></div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const $ = (id) => document.getElementById(id);
+const MSG = { invalidName:'姓名要 1–12 字', nameTaken:'這個姓名已有人使用', badToken:'', denied:'主機沒有同意接回', notFound:'找不到玩家' };
+let myId = null;
+const KEY = 'dixit.token';
+
+function tryJoin(){ const t = localStorage.getItem(KEY); if (t) socket.emit('join', { token: t }); }
+socket.on('connect', tryJoin);
+$('go').onclick = () => { $('err').textContent=''; socket.emit('join', { name: $('name').value }); };
+socket.on('joinPending', () => { $('err').textContent = '等待主機確認接回…'; });
+socket.on('joinError', ({ error }) => {
+  if (error === 'badToken') localStorage.removeItem(KEY);
+  $('err').textContent = MSG[error] ?? error;
+});
+socket.on('joined', ({ id, name, token }) => {
+  myId = id; localStorage.setItem(KEY, token);
+  $('form').hidden = true; $('err').textContent=''; $('lobby').hidden = false; $('me').textContent = name;
+});
+socket.on('state', (s) => {
+  $('list').innerHTML = '';
+  for (const p of s.players) {
+    const li = document.createElement('li');
+    li.textContent = (p.id === myId ? '★ ' : '') + p.name + (p.connected ? '' : '（離線）');
+    if (!p.connected) li.className = 'off';
+    $('list').append(li);
+  }
+});
+</script></body></html>
