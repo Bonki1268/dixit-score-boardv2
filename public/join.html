@@ -1,31 +1,44 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dixit 加入</title>
+<title>Dixit</title>
+<link rel="stylesheet" href="/common.css">
 <style>
- body{font-family:system-ui,sans-serif;margin:0;padding:24px;max-width:420px;margin-inline:auto}
- input,button{font-size:18px;padding:12px;width:100%;box-sizing:border-box;margin-top:12px}
- .err{color:#c00;min-height:1.4em}
- li{padding:4px 0} .off{opacity:.45}
+ body{max-width:480px;margin-inline:auto}
+ input{font-size:18px;padding:12px;width:100%;margin-top:12px}
+ #go,#send{width:100%;margin-top:12px}
+ .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 16px}
+ .grid button{background:#e9ecef;color:#222;font-size:22px;padding:16px 0}
+ .grid button.red{background:#e03131;color:#fff}.grid button.green{background:#2f9e44;color:#fff}
+ .grid button:disabled{background:#f1f3f5;color:#bbb}
+ .badge{display:inline-block;padding:2px 10px;border-radius:12px;background:#e9ecef}
+ details{margin-top:24px}
 </style></head>
 <body>
-<h1>Dixit 計分</h1>
+<h1 id="title">Dixit 計分</h1>
 <div id="form">
   <input id="name" maxlength="12" placeholder="輸入你的姓名（12 字內）" autocomplete="off">
   <button id="go">加入</button>
 </div>
 <p class="err" id="err"></p>
-<div id="lobby" hidden><p>你是 <b id="me"></b>，等主機開始…</p><ul id="list"></ul></div>
+<div id="game" hidden>
+  <p>你是 <b id="me"></b>　<span class="badge" id="role"></span>　分數 <b id="myscore">0</b></p>
+  <div id="body"></div>
+  <details><summary>計分規則</summary><ul id="rules"></ul></details>
+</div>
 <script src="/socket.io/socket.io.js"></script>
+<script src="/rules-text.js"></script>
 <script>
 const socket = io();
 const $ = (id) => document.getElementById(id);
-const MSG = { invalidName:'姓名要 1–12 字', nameTaken:'這個姓名已有人使用', badToken:'', denied:'主機沒有同意接回', notFound:'找不到玩家' };
-let myId = null;
+const MSG = { invalidName:'姓名要 1–12 字', nameTaken:'這個姓名已有人使用', badToken:'', denied:'主機沒有同意接回',
+  gameStarted:'遊戲已開始，只有原本的玩家能接回（輸入原本的姓名）', wrongPhase:'現在不能送出', missingVote:'請選要投幾號',
+  selfVote:'不能投自己的牌', cardOutOfRange:'牌號超出範圍', voteOutOfRange:'投票號碼超出範圍' };
 const KEY = 'dixit.token';
+let me = null, st = null, mine = {}, draft = {}, sent = false, conflict = null, rulesSeen = false;
 
-function tryJoin(){ const t = localStorage.getItem(KEY); if (t) socket.emit('join', { token: t }); }
-socket.on('connect', tryJoin);
+function toast(t){ const d=document.createElement('div'); d.className='toast'; d.textContent=t; document.body.append(d); setTimeout(()=>d.remove(),2500); }
+socket.on('connect', () => { const t = localStorage.getItem(KEY); if (t) socket.emit('join', { token: t }); });
 $('go').onclick = () => { $('err').textContent=''; socket.emit('join', { name: $('name').value }); };
 socket.on('joinPending', () => { $('err').textContent = '等待主機確認接回…'; });
 socket.on('joinError', ({ error }) => {
@@ -33,16 +46,84 @@ socket.on('joinError', ({ error }) => {
   $('err').textContent = MSG[error] ?? error;
 });
 socket.on('joined', ({ id, name, token }) => {
-  myId = id; localStorage.setItem(KEY, token);
-  $('form').hidden = true; $('err').textContent=''; $('lobby').hidden = false; $('me').textContent = name;
+  me = { id, name }; localStorage.setItem(KEY, token);
+  $('form').hidden = true; $('err').textContent=''; $('game').hidden = false; $('me').textContent = name;
 });
-socket.on('state', (s) => {
-  $('list').innerHTML = '';
-  for (const p of s.players) {
-    const li = document.createElement('li');
-    li.textContent = (p.id === myId ? '★ ' : '') + p.name + (p.connected ? '' : '（離線）');
-    if (!p.connected) li.className = 'off';
-    $('list').append(li);
+socket.on('rules', (r) => {
+  $('rules').innerHTML = describeRules(r).map(l => `<li>${l}</li>`).join('');
+  if (rulesSeen) toast('計分規則已更新'); rulesSeen = true;
+});
+let lastMine = null;
+socket.on('mine', (m) => {
+  const j = JSON.stringify(m);
+  if (j !== lastMine) { lastMine = j; mine = m; draft = { ...m }; sent = m.card !== undefined; }
+  render();
+});
+socket.on('conflict', ({ cardNo }) => { conflict = cardNo; sent = false; render(); });
+socket.on('state', (s) => { st = s; if (s.game.phase !== 'vote') conflict = null; render(); });
+
+function numbers(n, selected, cls, disabledNo, onPick) {
+  const wrap = document.createElement('div'); wrap.className = 'grid';
+  for (let i = 1; i <= n; i++) {
+    const b = document.createElement('button'); b.textContent = i;
+    if (i === selected) b.className = cls;
+    b.disabled = i === disabledNo;
+    b.onclick = () => onPick(i);
+    wrap.append(b);
   }
-});
+  return wrap;
+}
+
+function render() {
+  if (!me || !st) return;
+  const g = st.game, n = st.players.length;
+  const self = st.players.find(p => p.id === me.id);
+  $('myscore').textContent = self?.score ?? 0;
+  const isTeller = g.storytellerId === me.id;
+  $('role').textContent = g.phase === 'lobby' || g.phase === 'ended' ? '' : (isTeller ? '說書人' : '閒家');
+  const body = $('body'); body.innerHTML = '';
+  const p = (t, cls) => { const e = document.createElement('p'); e.textContent = t; if (cls) e.className = cls; body.append(e); return e; };
+
+  if (g.phase === 'lobby') {
+    p('等主機開始…（至少 3 人）');
+    const ul = document.createElement('ul');
+    ul.innerHTML = st.players.map(x => `<li class="${x.connected?'':'off'}">${x.name}${x.id===me.id?' ★':''}</li>`).join('');
+    body.append(ul);
+  } else if (g.phase === 'story') {
+    const teller = st.players.find(x => x.id === g.storytellerId)?.name;
+    p(`第 ${g.roundNo} 回合　說書人：${teller}`);
+    p(isTeller ? '蓋一張牌，說一句話' : '挑一張最像的牌，蓋著交出', 'muted');
+  } else if (g.phase === 'vote') {
+    p(`第 ${g.roundNo} 回合`);
+    p('① 你的牌是幾號？（紅）');
+    body.append(numbers(n, draft.card, 'red', 0, (i) => { draft.card = i; if (draft.vote === i) draft.vote = undefined; sent = false; render(); }));
+    if (!isTeller) {
+      p('② 你投幾號？（綠）');
+      body.append(numbers(n, draft.vote, 'green', draft.card ?? 0, (i) => { draft.vote = i; sent = false; render(); }));
+    }
+    if (conflict) p(`牌號 ${conflict} 和別人重複，請再確認牌號`, 'err');
+    const ready = draft.card && (isTeller || draft.vote);
+    const send = document.createElement('button'); send.id = 'send';
+    send.textContent = sent ? '主機已收到 ✓（可修改後再送出）' : '送出';
+    send.disabled = !ready;
+    send.onclick = () => socket.emit('submit', { card: draft.card, vote: isTeller ? undefined : draft.vote }, (r) => {
+      if (r.ok) { sent = true; conflict = r.conflicts.find(c => c.players.includes(me.id))?.cardNo ?? null; }
+      else $('err').textContent = MSG[r.error] ?? r.error;
+      render();
+    });
+    body.append(send);
+    p(`已送出：${g.submitted.length} / ${n}`, 'muted');
+  } else if (g.phase === 'reveal') {
+    const r = g.reveal, myGain = r.gain[me.id] ?? 0;
+    const voted = r.voteOf[me.id];
+    const tellerCard = r.cardOf[g.storytellerId];
+    p(isTeller ? `本回合你得 ${myGain} 分` :
+      voted === undefined ? `你沒有投票，本回合得 ${myGain} 分` :
+      `${voted === tellerCard ? '猜中了！' : '沒猜中。'}本回合得 ${myGain} 分`);
+    p('看大螢幕的完整結果，等主機按「下一回合」', 'muted');
+  } else if (g.phase === 'ended') {
+    const names = g.winners.map(id => st.players.find(x => x.id === id)?.name).join('、');
+    p(`遊戲結束！獲勝：${names}`);
+  }
+}
 </script></body></html>

@@ -2,9 +2,10 @@ import { exec } from 'node:child_process';
 import { startServer } from './server.js';
 import { pickLanAddresses } from './network.js';
 
-const srv = await startServer({ port: Number(process.env.PORT) || 3000 });
+const srv = await startServer({ port: Number(process.env.PORT) || 3000, rulesFile: 'rules.json' });
 const lan = pickLanAddresses();
 console.log(`Dixit 計分板已啟動（房間 ${srv.room.state().room.code}）`);
+console.log(`  管理碼：${srv.adminCode}（規則後台 http://localhost:${srv.port}/admin）`);
 console.log(`  大螢幕：http://localhost:${srv.port}/host`);
 for (const a of lan) console.log(`  玩家加入：http://${a.address}:${srv.port}/join   (${a.name})`);
 if (!lan.length) console.log('  找不到區網 IP，請確認已連上 Wi-Fi 或開啟熱點');

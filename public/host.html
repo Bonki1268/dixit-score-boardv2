@@ -2,51 +2,55 @@
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dixit 主機</title>
+<link rel="stylesheet" href="/common.css">
 <style>
- body{font-family:system-ui,sans-serif;margin:0;padding:32px;display:flex;gap:48px;flex-wrap:wrap}
- img{width:360px;height:360px} li{font-size:24px;padding:4px 0} .off{opacity:.45}
- .req{background:#fff3cd;padding:12px;margin:8px 0;border-radius:8px}
- .req button{margin-left:8px;font-size:16px}
+ body{display:grid;grid-template-columns:1fr 340px;gap:32px;font-size:20px}
+ h1{margin-top:0} #qr{width:340px;height:340px}
+ .req{background:#fff3cd;padding:12px;margin:8px 0;border-radius:8px}.req button{margin-left:8px;font-size:16px;padding:6px 12px}
+ .cards{display:flex;flex-wrap:wrap;gap:16px}
+ .card{border:2px solid #ccc;border-radius:12px;padding:12px 16px;min-width:150px}
+ .card.teller{border-color:#e8590c;background:#fff4e6}
+ .card b{font-size:34px;display:block}
+ .gain{color:#2f9e44;font-weight:bold}
+ .board li{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee}
+ .order button{padding:2px 8px;font-size:14px;margin-left:4px}
+ .actions{margin:20px 0;display:flex;gap:12px;align-items:center}
 </style></head>
 <body>
-<div>
-  <h1>掃 QR code 加入</h1>
-  <img id="qr" alt="QR code">
-  <p id="url"></p>
-  <select id="ips" hidden></select>
-</div>
-<div>
-  <h2>已加入（<span id="count">0</span>）</h2>
-  <ul id="list"></ul>
+<main>
+  <div id="main"></div>
   <div id="reqs"></div>
-</div>
+  <p class="err" id="err"></p>
+</main>
+<aside>
+  <h2>計分榜 <span class="muted" id="target"></span></h2>
+  <ol class="board" id="board" style="padding-left:24px"></ol>
+  <details><summary>計分規則</summary><ul id="rules"></ul></details>
+</aside>
 <script src="/socket.io/socket.io.js"></script>
+<script src="/rules-text.js"></script>
 <script>
 const socket = io();
 const $ = (id) => document.getElementById(id);
 socket.on('connect', () => socket.emit('hostHello', { key: '__HOST_KEY__' }));
+const ERR = { notEnoughPlayers:'至少要 3 人才能開始', conflict:'有人選了重複的牌號，請他們重選', incomplete:'還有人沒送出',
+  storytellerMissing:'說書人還沒選牌號', wrongPhase:'現在不能這樣做' };
+let st = null, info = null, ip = null, toastRules = false;
 
-async function loadInfo(ip) {
-  const info = await (await fetch('/api/info' + (ip ? '?ip=' + ip : ''))).json();
-  $('qr').src = info.qr; $('url').textContent = info.joinUrl;
-  if (info.addresses.length > 1) {
-    $('ips').hidden = false;
-    $('ips').innerHTML = info.addresses.map(a => `<option value="${a.address}">${a.name} ${a.address}</option>`).join('');
-    $('ips').value = ip ?? info.addresses[0].address;
-  }
+async function loadInfo() {
+  info = await (await fetch('/api/info' + (ip ? '?ip=' + ip : ''))).json();
+  render();
 }
-$('ips').onchange = () => loadInfo($('ips').value);
 loadInfo();
+const act = (ev, payload) => socket.emit(ev, payload, (r) => { $('err').textContent = r && !r.ok ? (ERR[r.error] ?? r.error) : ''; });
+const nameOf = (id) => st.players.find(p => p.id === id)?.name ?? '?';
 
-socket.on('state', (s) => {
-  $('count').textContent = s.players.length;
-  $('list').innerHTML = '';
-  for (const p of s.players) {
-    const li = document.createElement('li');
-    li.textContent = `${p.seat + 1}. ${p.name}${p.connected ? '' : '（離線）'}`;
-    if (!p.connected) li.className = 'off';
-    $('list').append(li);
-  }
+socket.on('state', (s) => { st = s; render(); });
+socket.on('rules', (r) => {
+  $('rules').innerHTML = describeRules(r).map(l => `<li>${l}</li>`).join('');
+  $('target').textContent = `目標 ${r.targetScore}`;
+  if (toastRules) { const d=document.createElement('div'); d.className='toast'; d.textContent='計分規則已更新'; document.body.append(d); setTimeout(()=>d.remove(),2500); }
+  toastRules = true;
 });
 socket.on('rejoinRequest', ({ requestId, name }) => {
   const d = document.createElement('div'); d.className = 'req';
@@ -58,4 +62,57 @@ socket.on('rejoinRequest', ({ requestId, name }) => {
   }
   $('reqs').append(d);
 });
+
+function render() {
+  if (!st) return;
+  const g = st.game, main = $('main');
+  const board = [...st.players].sort((a, b) => b.score - a.score || a.seat - b.seat);
+  $('board').innerHTML = board.map(p => `<li class="${p.connected?'':'off'}"><span>${p.name}${g.storytellerId===p.id?' 🎤':''}</span><b>${p.score}</b></li>`).join('');
+  const button = (label, fn, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; };
+
+  if (g.phase === 'lobby') {
+    main.innerHTML = `<h1>掃 QR code 加入</h1><div style="display:flex;gap:32px;flex-wrap:wrap">
+      <div><img id="qr" alt="QR code" src="${info?.qr ?? ''}"><p>${info?.joinUrl ?? ''}</p><select id="ips"></select></div>
+      <div><h2>已加入（${st.players.length}）　座位順序</h2><ol id="order" class="order"></ol></div></div><div class="actions" id="act"></div>`;
+    const sel = $('ips');
+    if (info && info.addresses.length > 1) {
+      sel.innerHTML = info.addresses.map(a => `<option value="${a.address}">${a.name} ${a.address}</option>`).join('');
+      sel.value = ip ?? info.addresses[0].address; sel.onchange = () => { ip = sel.value; loadInfo(); };
+    } else sel.hidden = true;
+    const ol = $('order'); const ids = st.players.map(p => p.id);
+    st.players.forEach((p, i) => {
+      const li = document.createElement('li'); li.className = p.connected ? '' : 'off';
+      li.append(`${p.name} `);
+      const move = (d) => { const a = [...ids]; [a[i], a[i + d]] = [a[i + d], a[i]]; act('reorder', { ids: a }); };
+      if (i > 0) li.append(button('↑', () => move(-1), 'secondary'));
+      if (i < ids.length - 1) li.append(button('↓', () => move(1), 'secondary'));
+      ol.append(li);
+    });
+    $('act').append(button('開始', () => act('advance', { action: 'start' })));
+  } else if (g.phase === 'story') {
+    main.innerHTML = `<h1>第 ${g.roundNo} 回合</h1><h2>說書人：${nameOf(g.storytellerId)}</h2>
+      <p>說書人蓋一張牌並說一句話，其他人各蓋一張最像的牌。主持人把牌洗好翻開排好後按下面的按鈕。</p><div class="actions" id="act"></div>`;
+    $('act').append(button('牌已翻開', () => act('advance', { action: 'cardsRevealed' })));
+  } else if (g.phase === 'vote') {
+    main.innerHTML = `<h1>第 ${g.roundNo} 回合：選牌與投票</h1><h2>說書人：${nameOf(g.storytellerId)}</h2>
+      <ul>${st.players.map(p => `<li>${g.submitted.includes(p.id) ? '✅' : '⌛'} ${p.name}${p.connected ? '' : '（離線）'}</li>`).join('')}</ul>
+      <div class="actions" id="act"></div>`;
+    $('act').append(button('揭曉（沒送出的當作沒投票）', () => act('reveal', { force: true }), 'secondary'));
+  } else if (g.phase === 'reveal') {
+    const r = g.reveal, n = st.players.length;
+    const ownerOf = Object.fromEntries(Object.entries(r.cardOf).map(([id, no]) => [no, id]));
+    let html = `<h1>第 ${g.roundNo} 回合揭曉</h1><div class="cards">`;
+    for (let no = 1; no <= n; no++) {
+      const owner = ownerOf[no];
+      const voters = Object.entries(r.voteOf).filter(([, v]) => v === no).map(([id]) => nameOf(id));
+      html += `<div class="card ${owner === g.storytellerId ? 'teller' : ''}"><b>${no}</b>${owner ? nameOf(owner) : '（無人）'}${owner === g.storytellerId ? ' 🎤' : ''}
+        <div class="muted">${voters.length ? '投給它：' + voters.join('、') : '沒有人投'}</div></div>`;
+    }
+    html += `</div><h3>本回合得分</h3><p>${st.players.map(p => `${p.name} <span class="gain">+${r.gain[p.id] ?? 0}</span>`).join('　')}</p><div class="actions" id="act"></div>`;
+    main.innerHTML = html;
+    $('act').append(button('下一回合', () => act('advance', { action: 'next' })));
+  } else if (g.phase === 'ended') {
+    main.innerHTML = `<h1>🎉 遊戲結束</h1><h2>獲勝：${g.winners.map(nameOf).join('、')}</h2>`;
+  }
+}
 </script></body></html>

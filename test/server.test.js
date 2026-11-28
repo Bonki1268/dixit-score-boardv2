@@ -27,6 +27,9 @@ describe('HTTP', () => {
   it('/join 與 /host 可開啟；/api/info 給出區網網址與 QR', async () => {
     const srv = await boot();
     expect((await fetch(`http://127.0.0.1:${srv.port}/join`)).status).toBe(200);
+    expect((await fetch(`http://127.0.0.1:${srv.port}/admin`)).status).toBe(200);
+    const presets = await (await fetch(`http://127.0.0.1:${srv.port}/api/presets`)).json();
+    expect(Object.keys(presets)).toEqual(['new', 'original']);
     const host = await fetch(`http://127.0.0.1:${srv.port}/host`);
     expect(host.status).toBe(200);
     expect(await host.text()).toContain(srv.hostKey);

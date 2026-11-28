@@ -9,6 +9,7 @@ import QRCode from 'qrcode';
 import { createRoom } from './room.js';
 import { pickLanAddresses } from './network.js';
 import { createGame } from './game.js';
+import { PRESETS } from './rules.js';
 import { createRulesStore, trial, storytellerTable } from './admin.js';
 import { validateRules } from './validate.js';
 
@@ -60,6 +61,8 @@ export async function startServer({ port = 3000, ifaces, rulesFile } = {}) {
 
   app.use(express.static(PUBLIC, { index: false }));
   app.get('/join', (_req, res) => res.sendFile(path.join(PUBLIC, 'join.html')));
+  app.get('/admin', (_req, res) => res.sendFile(path.join(PUBLIC, 'admin.html')));
+  app.get('/api/presets', (_req, res) => res.json(PRESETS));
   app.get('/host', (req, res) => {
     if (!isLoopback(req.socket.remoteAddress)) return res.status(403).send('只有主機本身能開啟 /host');
     const html = fs.readFileSync(path.join(PUBLIC, 'host.html'), 'utf8').replaceAll('__HOST_KEY__', hostKey);
