@@ -101,14 +101,70 @@ Dixit 計分板已啟動（房間 6F8D）
 
 主機有多張網卡時會排除 VPN、Docker、VirtualBox 等虛擬網卡，剩下不只一個就在 `/host` 上讓你選。所有前端資源都打包在本機，沒有網路也能跑。
 
-## 開發
+## 技術架構
 
-```bash
-npm test          # 執行全部測試（Vitest）
-npm run test:watch
+單一 Node.js 行程同時提供網頁與即時連線。狀態放在記憶體，用 JSON 檔存檔，不需要資料庫；前端是純 HTML + JavaScript，不需要建置步驟。
+
+| 層 | 使用技術 |
+| --- | --- |
+| 執行環境 | Node.js 20 以上（ES Modules） |
+| 網頁伺服器 | Express 5 |
+| 即時連線 | Socket.IO 4 |
+| QR code | qrcode（伺服器產生圖片） |
+| 前端 | HTML、CSS、JavaScript |
+| 資料儲存 | JSON 檔案 |
+| 測試 | Vitest、socket.io-client |
+
+```mermaid
+flowchart LR
+  subgraph 瀏覽器
+    H["/host 大螢幕"]
+    J["/join 玩家手機"]
+    A["/admin 規則後台"]
+  end
+  subgraph 主機["主機（Node.js）"]
+    S["server.js<br>Express + Socket.IO"]
+    G["game.js<br>回合流程"]
+    R["room.js<br>房間與玩家"]
+    M["admin.js<br>規則存取"]
+    C["score.js<br>計分"]
+  end
+  H <--> S
+  J <--> S
+  A <--> S
+  S --> G
+  S --> R
+  S --> M
+  G --> R
+  G --> C
+  S -.-> F1[("room.json")]
+  M -.-> F2[("rules.json<br>rules.log.json")]
 ```
 
-這個專案用 TDD 開發，計分、房間、回合流程、規則後台、Socket 連線都有測試，包含用真實伺服器與多個 Socket 玩家跑完 3 回合的端對端測試。
+### 資料流
+
+伺服器是唯一的資料來源，手機只送出操作、顯示收到的狀態。
+
+1. 瀏覽器送出事件（例如 `join`、`submit`、`advance`）。
+2. `server.js` 檢查權限，交給 `game.js` 或 `room.js` 處理。
+3. 成功後先寫入 `room.json`（寫到暫存檔再改名，避免寫到一半的壞檔），再廣播 `state` 給所有裝置。
+4. 每位玩家另外收到只含自己選擇的 `mine`。揭曉前的 `state` 只有「誰已送出」。
+
+規則變更走 `setRules`，之後廣播 `rules` 讓各頁面更新說明。
+
+回合階段：`lobby` → `story` → `vote` → `reveal` → `story`（下一回合）或 `ended`；`ended` 可開新局回到 `lobby`。
+
+### 權限與身分
+
+| 身分 | 怎麼辨認 |
+| --- | --- |
+| 主機 | `/host` 只接受本機連線，頁面帶有每次啟動隨機產生的金鑰 |
+| 管理者 | 本機開 `/admin` 用同一把金鑰自動登入；其他裝置輸入 4 位數管理碼 |
+| 玩家 | 加入時發 token，存在手機的 `localStorage`，重新整理或斷線後用它接回 |
+
+這套權限是為同一個區網內的聚會設計的（HTTP、管理碼沒有嘗試次數限制），不要直接放到公開網路。
+
+### 程式結構
 
 ```
 src/
@@ -125,6 +181,15 @@ src/
 public/         /host、/join、/admin 頁面（純 HTML + JavaScript）
 test/           單元測試與整合測試
 ```
+
+## 開發
+
+```bash
+npm test          # 執行全部測試（Vitest）
+npm run test:watch
+```
+
+這個專案用 TDD 開發，計分、房間、回合流程、規則後台、Socket 連線都有測試，包含用真實伺服器與多個 Socket 玩家跑完 3 回合的端對端測試。
 
 ## 開發進度
 
