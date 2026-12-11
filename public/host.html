@@ -48,6 +48,13 @@
  .board li:first-child .pts{color:var(--accent)}
  .gains{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4)}
  .winner{font-size:1.6em;color:var(--accent)}
+ .photo{margin:var(--s4) 0;display:grid;gap:var(--s3);justify-items:start}
+ .photo .zoomable{max-height:68vh}
+ .photo.small .zoomable{max-height:50vh}
+ .photo .hint{margin:0;font-size:.75em}
+ .photo details{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s2) var(--s3)}
+ .photo summary .icon{margin-right:6px}
+ .photo details img{width:200px;height:200px;background:#fff;border-radius:8px;padding:6px;display:block;margin-top:var(--s2)}
  textarea{font-family:ui-monospace,monospace;font-size:14px;min-height:120px}
 </style></head>
 <body>
@@ -64,6 +71,7 @@
 <script src="/icons.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/rules-text.js"></script>
+<script src="/photo.js"></script>
 <script>
 const socket = io();
 const $ = (id) => document.getElementById(id);
@@ -96,6 +104,17 @@ function exportTsv() {
     render();
   });
 }
+/** 這回合的桌面照片，加上給主持人手機掃的拍照 QR code。 */
+function photoBlock(g, cls = '') {
+  const d = document.createElement('div'); d.className = `photo ${cls}`;
+  if (g.photo) {
+    d.append(zoomablePhoto('/photos/' + g.photo, `第 ${g.roundNo} 回合桌上的牌`));
+    d.insertAdjacentHTML('beforeend', '<p class="muted hint">點照片全螢幕放大，按 Esc 或點一下回來</p>');
+  }
+  if (info?.cameraQr) d.insertAdjacentHTML('beforeend', `<details ${g.photo ? '' : 'open'}><summary>${icon('camera')} ${g.photo ? '重拍' : '用手機拍桌上的牌'}</summary>
+    <img src="${info.cameraQr}" alt="主持人拍照頁的 QR code"><p class="muted" style="margin:8px 0 0;font-size:.7em;max-width:200px">主持人用手機掃描，拍完自動傳到這裡</p></details>`);
+  return d;
+}
 const nameOf = (id) => st.players.find(p => p.id === id)?.name ?? '?';
 
 socket.on('state', (s) => { st = s; render(); });
@@ -119,6 +138,7 @@ socket.on('rejoinRequest', ({ requestId, name }) => {
 function render() {
   if (!st) return;
   const g = st.game, main = $('main');
+  photoViewer.sync(g.photo && '/photos/' + g.photo);
   const board = [...st.players].sort((a, b) => b.score - a.score || a.seat - b.seat);
   $('board').innerHTML = board.map((p, i) => `<li class="${p.connected?'':'off'}"><span class="rank num">${i + 1}</span><span class="name">${p.name}${g.storytellerId===p.id && !['lobby','ended'].includes(g.phase)?` <span class="chip role">${icon('mic')}說書人</span>`:''}${p.status==='queued'?'（下回合加入）':p.status==='left'?'（已離開）':''}</span><b class="pts num">${p.score}</b></li>`).join('');
   const button = (label, fn, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; };
@@ -156,6 +176,7 @@ function render() {
   } else if (g.phase === 'vote') {
     main.innerHTML = `<div class="head"><h1>第 ${g.roundNo} 回合：選牌與投票</h1></div><div class="sub"><h2>${icon('mic')} 說書人：${nameOf(g.storytellerId)}</h2><span class="chip num">已送出 ${g.submitted.length} / ${st.players.filter(x => x.status === 'active').length}</span></div>
       <ul id="prog" class="progress"></ul><div class="actions" id="act"></div>`;
+    main.querySelector('.sub').after(photoBlock(g));
     for (const p of st.players.filter(x => x.status === 'active')) {
       const li = document.createElement('li');
       const done = g.submitted.includes(p.id);
@@ -178,6 +199,7 @@ function render() {
     }
     html += `</div><h3 style="margin-top:24px">本回合得分</h3><div class="gains">${st.players.filter(p => p.id in r.gain).map(p => `<span>${p.name} <span class="gain num">+${r.gain[p.id] ?? 0}</span></span>`).join('')}</div><div class="actions" id="act"></div>`;
     main.innerHTML = html;
+    main.querySelector('h1').after(photoBlock(g, 'small'));
     $('act').append(button('下一回合', () => act('advance', { action: 'next' })), button('復原本回合', () => undo(), 'secondary'));
   } else if (g.phase === 'ended') {
     main.innerHTML = `<div class="head"><h1>遊戲結束</h1></div><h2 class="winner">${icon('trophy')} 獲勝：${g.winners.map(nameOf).join('、')}</h2>

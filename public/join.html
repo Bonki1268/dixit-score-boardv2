@@ -43,6 +43,7 @@
 </div>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/rules-text.js"></script>
+<script src="/photo.js"></script>
 <script>
 const socket = io();
 const $ = (id) => document.getElementById(id);
@@ -94,9 +95,20 @@ function numbers(n, selected, cls, disabledNo, onPick) {
   return wrap;
 }
 
+/** 主持人拍的桌面照片，看不清楚時可以點開放大對照牌號。 */
+function tablePhoto(g) {
+  if (!g.photo) return;
+  const img = zoomablePhoto('/photos/' + g.photo, '桌上的牌');
+  img.style.marginTop = '16px';
+  const hint = document.createElement('p'); hint.className = 'muted'; hint.style.fontSize = '.85em';
+  hint.textContent = '點照片放大，手機轉橫的看得更清楚';
+  $('body').append(img, hint);
+}
+
 function render() {
   if (!me || !st) return;
   const g = st.game, n = st.players.length;
+  photoViewer.sync(g.photo && '/photos/' + g.photo);
   const self = st.players.find(p => p.id === me.id);
   $('myscore').textContent = self?.score ?? 0;
   const isTeller = g.storytellerId === me.id;
@@ -142,6 +154,7 @@ function render() {
     });
     body.append(send);
     p(`已送出：${g.submitted.length} / ${n}`, 'muted');
+    tablePhoto(g);
   } else if (g.phase === 'reveal') {
     const r = g.reveal, myGain = r.gain[me.id] ?? 0;
     const voted = r.voteOf[me.id];
@@ -150,6 +163,7 @@ function render() {
       voted === undefined ? `你沒有投票，本回合得 ${myGain} 分` :
       `${voted === tellerCard ? '猜中了！' : '沒猜中。'}本回合得 ${myGain} 分`);
     p('看大螢幕的完整結果，等主機按「下一回合」', 'muted');
+    tablePhoto(g);
   } else if (g.phase === 'ended') {
     const names = g.winners.map(id => st.players.find(x => x.id === id)?.name).join('、');
     p(`遊戲結束！獲勝：${names}`);

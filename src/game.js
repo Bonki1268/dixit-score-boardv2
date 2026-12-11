@@ -11,6 +11,7 @@ export function createGame({ room, rules, snapshot }) {
   let voteOf = {};
   let reveal = null;
   let winners = [];
+  let photo = null; // 本回合桌面照片的名稱；照片本身只在伺服器記憶體，不進存檔與紀錄
   const history = [];
 
   if (snapshot) {
@@ -33,7 +34,7 @@ export function createGame({ room, rules, snapshot }) {
       .map(({ cardNo, players: ps }) => ({ cardNo, players: ps }));
 
   const syncPhase = () => room.setPhase(phase);
-  const resetRound = () => { cardOf = {}; voteOf = {}; reveal = null; };
+  const resetRound = () => { cardOf = {}; voteOf = {}; reveal = null; photo = null; };
 
   /** 離開／踢出共用：人數檢查、處理進行中的回合。 */
   function removeFrom(playerId, doRemove) {
@@ -129,6 +130,13 @@ export function createGame({ room, rules, snapshot }) {
 
     history: () => history,
 
+    /** 主持人拍的桌面照片：牌翻開後才能放，可重拍，下一回合清掉。 */
+    setPhoto(name) {
+      if (phase !== 'vote' && phase !== 'reveal' && !(phase === 'ended' && reveal)) return { ok: false, error: 'wrongPhase' };
+      photo = name;
+      return { ok: true };
+    },
+
     /** 復原上一回合：扣回分數，回到該回合的投票階段（選擇保留，可修改後重新揭曉）。 */
     undo() {
       const last = history.at(-1);
@@ -208,6 +216,7 @@ export function createGame({ room, rules, snapshot }) {
         submitted: phase === 'vote' ? submittedIds() : [],
         ...(reveal ? { reveal } : {}),
         ...(phase === 'ended' ? { winners } : {}),
+        ...(photo ? { photo } : {}),
       };
     },
 

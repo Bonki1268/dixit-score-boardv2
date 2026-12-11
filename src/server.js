@@ -68,6 +68,8 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
   const admins = new Set();
   const playerSocket = new Map(); // playerId -> socket
   const hostKey = randomBytes(8).toString('hex');
+  const cameraKey = randomBytes(8).toString('hex'); // 只能上傳照片，給主持人手機用
+  let photo = null; // { name, type, bytes }：只放記憶體、只留當回合（牌面有著作權，不寫硬碟）
   const pending = new Map(); // requestId -> { socket, playerId, name }
   const hosts = new Set();
   const socketPlayer = new Map(); // socket.id -> playerId
@@ -75,6 +77,7 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
   const fullState = () => ({ ...room.state(), game: game.publicState() });
   const sendMine = (playerId) => playerSocket.get(playerId)?.emit('mine', game.playerView(playerId).mine);
   const broadcast = () => {
+    if (photo && game.publicState().photo !== photo.name) photo = null;
     save();
     io.emit('state', fullState());
     for (const id of playerSocket.keys()) sendMine(id);
@@ -82,6 +85,29 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
   const addresses = () => pickLanAddresses(ifaces);
 
   app.use(express.static(PUBLIC, { index: false }));
+  app.get('/photos/:name', (req, res) => {
+    if (req.params.name !== photo?.name) return res.sendStatus(404);
+    res.type(photo.type).set('Cache-Control', 'no-store').send(photo.bytes);
+  });
+  app.get('/camera', (req, res) => {
+    if (req.query.key !== cameraKey) return res.status(403).send('請掃主機畫面上的拍照 QR code');
+    const html = fs.readFileSync(path.join(PUBLIC, 'camera.html'), 'utf8').replaceAll('__CAMERA_KEY__', cameraKey);
+    res.type('html').send(html);
+  });
+  const cameraOnly = (req, res, next) =>
+    (req.query.key === cameraKey ? next() : res.status(403).json({ ok: false, error: 'forbidden' }));
+  app.post('/api/photo', cameraOnly, express.raw({ type: () => true, limit: '20mb' }), (req, res) => {
+    const type = req.get('content-type');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(type) || !req.body?.length) {
+      return res.status(415).json({ ok: false, error: 'notImage' });
+    }
+    const name = randomBytes(8).toString('hex');
+    const r = game.setPhoto(name);
+    if (!r.ok) return res.status(409).json(r);
+    photo = { name, type, bytes: req.body };
+    broadcast();
+    res.json({ ok: true, photo: name });
+  });
   app.get('/join', (_req, res) => res.sendFile(path.join(PUBLIC, 'join.html')));
   app.get('/admin', (req, res) => {
     // 主機本機開啟時帶入金鑰（自動登入）；其他裝置要輸入管理碼
@@ -100,7 +126,12 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
     const chosen = list.find((a) => a.address === req.query.ip) ?? list[0];
     const host = chosen?.address ?? 'localhost';
     const joinUrl = `http://${host}:${actualPort}/join`;
-    res.json({ joinUrl, addresses: list, code: room.state().room.code, qr: await QRCode.toDataURL(joinUrl, { margin: 1, width: 360 }) });
+    const camera = {};
+    if (isLoopback(req.socket.remoteAddress)) {
+      camera.cameraUrl = `http://${host}:${actualPort}/camera?key=${cameraKey}`;
+      camera.cameraQr = await QRCode.toDataURL(camera.cameraUrl, { margin: 1, width: 240 });
+    }
+    res.json({ joinUrl, addresses: list, code: room.state().room.code, qr: await QRCode.toDataURL(joinUrl, { margin: 1, width: 360 }), ...camera });
   });
 
   const accept = (socket, player) => {
@@ -280,6 +311,7 @@ export async function startServer({ port = 3000, ifaces, rulesFile, stateFile } 
   return {
     port: actualPort,
     hostKey,
+    cameraKey,
     adminCode,
     room,
     io,

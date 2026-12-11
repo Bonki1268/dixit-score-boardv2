@@ -66,3 +66,9 @@ td,th{padding:8px 12px;border-bottom:1px solid var(--border);text-align:left;fon
   *{transition-duration:.01ms!important;animation-duration:.01ms!important}
   button:active{transform:none}
 }
+
+/* 桌面照片：點開全螢幕 */
+.zoomable{cursor:zoom-in;display:block;max-width:100%;height:auto;border-radius:var(--radius);border:1px solid var(--border)}
+.viewer{position:fixed;inset:0;z-index:100;background:#000;display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.viewer img{width:100%;height:100%;object-fit:contain}
+.viewer button{position:absolute;top:12px;right:12px}
