@@ -20,6 +20,11 @@
  .grid button.red::after,.grid button.green::after{content:" \2713";font-size:.7em}
  .grid button:disabled{opacity:.3}
  .conflict{background:rgba(220,38,38,.15);border:1px solid var(--danger);padding:10px 14px;border-radius:var(--radius);color:var(--danger-text)}
+ .result{background:var(--surface);border:2px solid var(--border);border-radius:var(--radius);padding:var(--s4);text-align:center;margin:var(--s3) 0}
+ .result.up{border-color:var(--ok-text);background:#13291d}
+ .result .big{font-size:4.5em;font-weight:800;line-height:1.1;color:var(--muted)}
+ .result.up .big{color:var(--ok-text)}
+ .result .why{font-weight:700;font-size:1.15em}
  #leave{width:100%;margin-top:var(--s4)}
  ul.names{list-style:none;padding:0}
  ul.names li{padding:10px 0;border-bottom:1px solid var(--border)}
@@ -51,11 +56,11 @@ const MSG = { invalidName:'姓名要 1–12 字', nameTaken:'這個姓名已有�
   gameEnded:'遊戲已經結束', gameStarted:'遊戲已開始，只有原本的玩家能接回（輸入原本的姓名）', wrongPhase:'現在不能送出', missingVote:'請選要投幾號',
   selfVote:'不能投自己的牌', cardOutOfRange:'牌號超出範圍', voteOutOfRange:'投票號碼超出範圍' };
 const KEY = 'dixit.token';
-let me = null, st = null, mine = {}, draft = {}, sent = false, conflict = null, rulesSeen = false;
+let me = null, st = null, mine = {}, draft = {}, sent = false, conflict = null, lastRules = null;
 
 function toast(t){ const d=document.createElement('div'); d.className='toast'; d.setAttribute('role','status'); d.textContent=t; document.body.append(d); setTimeout(()=>d.remove(),2500); }
 socket.on('connect', () => { const t = localStorage.getItem(KEY); if (t) socket.emit('join', { token: t }); });
-$('leave').onclick = () => { if (confirm('確定離開？分數會保留，之後可請主機同意接回。')) socket.emit('leave', {}); };
+$('leave').onclick = () => { if (confirm('確定永久離開這局？你會從計分榜上移除。\n（只是暫時離開的話不用按，關掉畫面再打開就會接回）')) socket.emit('leave', {}); };
 $('go').onclick = () => { $('err').textContent=''; socket.emit('join', { name: $('name').value }); };
 socket.on('joinPending', () => { $('err').textContent = '等待主機確認接回…'; });
 socket.on('joinError', ({ error }) => {
@@ -70,7 +75,8 @@ socket.on('kicked', () => { localStorage.removeItem(KEY); alert('你已被主機
 socket.on('left', () => { localStorage.removeItem(KEY); location.reload(); });
 socket.on('rules', (r) => {
   $('rules').innerHTML = describeRules(r).map(l => `<li>${l}</li>`).join('');
-  if (rulesSeen) toast('計分規則已更新'); rulesSeen = true;
+  const j = JSON.stringify(r); // 加入時伺服器會再送一次同樣的規則，內容真的變了才提示
+  if (lastRules && j !== lastRules) toast('計分規則已更新'); lastRules = j;
 });
 let lastMine = null;
 socket.on('mine', (m) => {
@@ -107,7 +113,7 @@ function tablePhoto(g) {
 
 function render() {
   if (!me || !st) return;
-  const g = st.game, n = st.players.length;
+  const g = st.game, n = st.players.filter(p => p.status === 'active').length; // 排隊中、已離開的人桌上沒有牌
   photoViewer.sync(g.photo && '/photos/' + g.photo);
   const self = st.players.find(p => p.id === me.id);
   $('myscore').textContent = self?.score ?? 0;
@@ -159,9 +165,14 @@ function render() {
     const r = g.reveal, myGain = r.gain[me.id] ?? 0;
     const voted = r.voteOf[me.id];
     const tellerCard = r.cardOf[g.storytellerId];
-    p(isTeller ? `本回合你得 ${myGain} 分` :
-      voted === undefined ? `你沒有投票，本回合得 ${myGain} 分` :
-      `${voted === tellerCard ? '猜中了！' : '沒猜中。'}本回合得 ${myGain} 分`);
+    const fooled = Object.values(r.voteOf).filter(v => v === r.cardOf[me.id]).length;
+    const why = isTeller ? '你是說書人' :
+      voted === undefined ? '你沒有投票' :
+      voted === tellerCard ? '猜中了！' : `沒猜中，說書人是 ${tellerCard} 號`;
+    const box = document.createElement('div'); box.className = `result ${myGain > 0 ? 'up' : ''}`;
+    box.innerHTML = `<div class="muted">第 ${g.roundNo} 回合得分</div><div class="big num">+${myGain}</div><div class="why"></div>`;
+    box.querySelector('.why').textContent = why + (!isTeller && fooled ? `　${fooled} 人投了你的牌` : '');
+    body.append(box);
     p('看大螢幕的完整結果，等主機按「下一回合」', 'muted');
     tablePhoto(g);
   } else if (g.phase === 'ended') {

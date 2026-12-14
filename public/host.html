@@ -46,7 +46,15 @@
  .board .name{flex:1;font-weight:600;overflow-wrap:anywhere}
  .board .pts{font-size:1.5em;font-weight:800}
  .board li:first-child .pts{color:var(--accent)}
- .gains{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4)}
+ h2.sec{font-size:1em;color:var(--muted);margin:var(--s4) 0 var(--s3)}
+ .gains{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:var(--s3)}
+ .gains li{background:var(--surface);border:2px solid var(--border);border-radius:var(--radius);padding:var(--s3);display:grid;grid-template-rows:1fr auto auto;gap:6px}
+ .gains li.up{border-color:var(--ok-text);background:#13291d}
+ .gains .who{font-weight:700;overflow-wrap:anywhere}
+ .gains b{font-size:2.8em;line-height:1;font-weight:800;color:var(--muted)}
+ .gains li.up b{color:var(--ok-text)}
+ .gains .tot{font-size:.8em;color:var(--muted)}
+ .board .delta{color:var(--ok-text);font-weight:700;font-size:.9em}
  .winner{font-size:1.6em;color:var(--accent)}
  .photo{margin:var(--s4) 0;display:grid;gap:var(--s3);justify-items:start}
  .photo .zoomable{max-height:68vh}
@@ -55,6 +63,9 @@
  .photo details{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--s2) var(--s3)}
  .photo summary .icon{margin-right:6px}
  .photo details img{width:200px;height:200px;background:#fff;border-radius:8px;padding:6px;display:block;margin-top:var(--s2)}
+ .join{display:flex;gap:var(--s3);align-items:center;margin-top:var(--s4);padding-top:var(--s3);border-top:1px solid var(--border);font-size:.75em}
+ .join img{width:110px;height:110px;background:#fff;border-radius:8px;padding:4px;flex:none}
+ .join p{margin:0}
  textarea{font-family:ui-monospace,monospace;font-size:14px;min-height:120px}
 </style></head>
 <body>
@@ -66,6 +77,7 @@
 <aside>
   <h2>計分榜 <span class="muted" id="target"></span></h2>
   <ol class="board" id="board"></ol>
+  <div class="join" id="joinBox" hidden></div>
   <details><summary>計分規則</summary><ul id="rules"></ul></details>
 </aside>
 <script src="/icons.js"></script>
@@ -139,8 +151,11 @@ function render() {
   if (!st) return;
   const g = st.game, main = $('main');
   photoViewer.sync(g.photo && '/photos/' + g.photo);
-  const board = [...st.players].sort((a, b) => b.score - a.score || a.seat - b.seat);
-  $('board').innerHTML = board.map((p, i) => `<li class="${p.connected?'':'off'}"><span class="rank num">${i + 1}</span><span class="name">${p.name}${g.storytellerId===p.id && !['lobby','ended'].includes(g.phase)?` <span class="chip role">${icon('mic')}說書人</span>`:''}${p.status==='queued'?'（下回合加入）':p.status==='left'?'（已離開）':''}</span><b class="pts num">${p.score}</b></li>`).join('');
+  const board = st.players.filter(p => p.status !== 'left').sort((a, b) => b.score - a.score || a.seat - b.seat);
+  $('board').innerHTML = board.map((p, i) => `<li class="${p.connected?'':'off'}"><span class="rank num">${i + 1}</span><span class="name">${p.name}${g.storytellerId===p.id && !['lobby','ended'].includes(g.phase)?` <span class="chip role">${icon('mic')}說書人</span>`:''}${p.status==='queued'?'（下回合加入）':''}${p.connected?'':'（暫時離線）'}</span>${g.phase === 'reveal' && g.reveal.gain[p.id] ? `<span class="delta num">+${g.reveal.gain[p.id]}</span>` : ''}<b class="pts num">${p.score}</b></li>`).join('');
+  const joinBox = $('joinBox');
+  joinBox.hidden = ['lobby', 'ended'].includes(g.phase) || !info?.qr; // 大廳有大 QR；結束後不收新玩家
+  if (!joinBox.hidden) joinBox.innerHTML = `<img src="${info.qr}" alt="中途加入的 QR code"><p><b>中途加入</b><br><span class="muted">掃碼輸入姓名，下一回合開始玩</span></p>`;
   const button = (label, fn, cls = '') => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; };
 
   if (g.phase === 'lobby') {
@@ -187,9 +202,13 @@ function render() {
     }
     $('act').append(button('揭曉（沒送出的當作沒投票）', () => act('reveal', { force: true }), 'secondary'));
   } else if (g.phase === 'reveal') {
-    const r = g.reveal, n = st.players.length;
+    const r = g.reveal, n = Math.max(st.players.filter(p => p.status === 'active').length, ...Object.values(r.cardOf));
     const ownerOf = Object.fromEntries(Object.entries(r.cardOf).map(([id, no]) => [no, id]));
-    let html = `<h1>第 ${g.roundNo} 回合揭曉</h1><div class="cards">`;
+    // 本回合得分放最上面、最大：這是大家揭曉後第一個想看的
+    const ranked = st.players.filter(p => p.id in r.gain).sort((a, b) => r.gain[b.id] - r.gain[a.id] || a.seat - b.seat);
+    let html = `<h1>第 ${g.roundNo} 回合揭曉</h1><h2 class="sec">本回合得分</h2><ol class="gains">${ranked.map(p => `<li class="${r.gain[p.id] > 0 ? 'up' : ''}">
+      <span class="who">${p.name}${p.id === g.storytellerId ? ` <span class="chip role">${icon('mic')}說書人</span>` : ''}</span>
+      <b class="num">+${r.gain[p.id]}</b><span class="tot num">總分 ${p.score}</span></li>`).join('')}</ol><h2 class="sec">牌與投票</h2><div class="cards">`;
     for (let no = 1; no <= n; no++) {
       const owner = ownerOf[no];
       const voters = Object.entries(r.voteOf).filter(([, v]) => v === no).map(([id]) => nameOf(id));
@@ -197,9 +216,9 @@ function render() {
       html += `<div class="card ${isT ? 'teller' : ''}"><span class="no num">${no}</span><div class="who">${owner ? nameOf(owner) : '（無人）'}${isT ? ` <span class="chip role">${icon('mic')}說書人</span>` : ''}</div>
         <div class="votes">${voters.length ? '投給它：' + voters.join('、') : '沒有人投'}</div></div>`;
     }
-    html += `</div><h3 style="margin-top:24px">本回合得分</h3><div class="gains">${st.players.filter(p => p.id in r.gain).map(p => `<span>${p.name} <span class="gain num">+${r.gain[p.id] ?? 0}</span></span>`).join('')}</div><div class="actions" id="act"></div>`;
+    html += `</div><div class="actions" id="act"></div>`;
     main.innerHTML = html;
-    main.querySelector('h1').after(photoBlock(g, 'small'));
+    $('act').after(photoBlock(g, 'small'));
     $('act').append(button('下一回合', () => act('advance', { action: 'next' })), button('復原本回合', () => undo(), 'secondary'));
   } else if (g.phase === 'ended') {
     main.innerHTML = `<div class="head"><h1>遊戲結束</h1></div><h2 class="winner">${icon('trophy')} 獲勝：${g.winners.map(nameOf).join('、')}</h2>
