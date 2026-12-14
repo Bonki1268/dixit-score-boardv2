@@ -53,14 +53,14 @@
 const socket = io();
 const $ = (id) => document.getElementById(id);
 const MSG = { invalidName:'姓名要 1–12 字', nameTaken:'這個姓名已有人使用', badToken:'', denied:'主機沒有同意接回',
-  gameEnded:'遊戲已經結束', gameStarted:'遊戲已開始，只有原本的玩家能接回（輸入原本的姓名）', wrongPhase:'現在不能送出', missingVote:'請選要投幾號',
+  gameEnded:'遊戲已經結束', leftForGood:'這個姓名已經離開這局，不能再接回；要再玩請換一個名字', gameStarted:'遊戲已開始，只有原本的玩家能接回（輸入原本的姓名）', wrongPhase:'現在不能送出', missingVote:'請選要投幾號',
   selfVote:'不能投自己的牌', cardOutOfRange:'牌號超出範圍', voteOutOfRange:'投票號碼超出範圍' };
 const KEY = 'dixit.token';
 let me = null, st = null, mine = {}, draft = {}, sent = false, conflict = null, lastRules = null;
 
 function toast(t){ const d=document.createElement('div'); d.className='toast'; d.setAttribute('role','status'); d.textContent=t; document.body.append(d); setTimeout(()=>d.remove(),2500); }
 socket.on('connect', () => { const t = localStorage.getItem(KEY); if (t) socket.emit('join', { token: t }); });
-$('leave').onclick = () => { if (confirm('確定永久離開這局？你會從計分榜上移除。\n（只是暫時離開的話不用按，關掉畫面再打開就會接回）')) socket.emit('leave', {}); };
+$('leave').onclick = () => { if (confirm('確定永久離開這局？你會從計分榜上移除，之後不能再接回。\n（只是暫時離開的話不用按，關掉畫面再打開就會接回）')) socket.emit('leave', {}); };
 $('go').onclick = () => { $('err').textContent=''; socket.emit('join', { name: $('name').value }); };
 socket.on('joinPending', () => { $('err').textContent = '等待主機確認接回…'; });
 socket.on('joinError', ({ error }) => {

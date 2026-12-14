@@ -3,7 +3,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 const MAX_NAME = 12;
 
 /**
- * 玩家 status：active 參與回合；queued 下一回合才加入；left 已離開（分數保留）。
+ * 玩家 status：active 參與回合；queued 下一回合才加入；left 永久離開（不能再接回，紀錄留給匯出，開新局時移除）。
  */
 export function createRoom({ code, snapshot } = {}) {
   const room = snapshot
@@ -16,9 +16,6 @@ export function createRoom({ code, snapshot } = {}) {
   const newToken = () => randomBytes(16).toString('hex');
   const byId = (id) => players.find((p) => p.id === id);
   const inLobby = () => room.phase === 'lobby';
-  const rejoinStatus = (p) => {
-    if (p.status === 'left') p.status = inLobby() ? 'active' : 'queued';
-  };
   const compact = () => {
     [...players].sort((a, b) => a.seat - b.seat).forEach((p, i) => { p.seat = i; });
   };
@@ -29,6 +26,7 @@ export function createRoom({ code, snapshot } = {}) {
       if (!name || [...name].length > MAX_NAME) return { ok: false, error: 'invalidName' };
       const same = players.find((p) => p.name === name);
       if (same) {
+        if (same.status === 'left') return { ok: false, error: 'leftForGood' };
         return same.connected
           ? { ok: false, error: 'nameTaken' }
           : { ok: false, error: 'needsApproval', playerId: same.id };
@@ -44,8 +42,8 @@ export function createRoom({ code, snapshot } = {}) {
     rejoinByToken(token) {
       const player = players.find((p) => p.token === token);
       if (!player) return { ok: false, error: 'badToken' };
+      if (player.status === 'left') return { ok: false, error: 'leftForGood' };
       player.connected = true;
-      rejoinStatus(player);
       return { ok: true, player };
     },
 
@@ -53,9 +51,9 @@ export function createRoom({ code, snapshot } = {}) {
     claim(playerId) {
       const player = byId(playerId);
       if (!player) return { ok: false, error: 'notFound' };
+      if (player.status === 'left') return { ok: false, error: 'leftForGood' };
       player.token = newToken();
       player.connected = true;
-      rejoinStatus(player);
       return { ok: true, player };
     },
 
@@ -68,7 +66,7 @@ export function createRoom({ code, snapshot } = {}) {
       return { ok: true };
     },
 
-    /** 離開：大廳＝移除；遊戲中＝標為 left，分數保留。 */
+    /** 離開：大廳＝移除；遊戲中＝標為 left（永久離開，紀錄留到這局結束）。 */
     leave(playerId) {
       const p = byId(playerId);
       if (!p) return { ok: false, error: 'notFound' };

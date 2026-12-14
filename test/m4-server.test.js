@@ -128,6 +128,22 @@ describe('中途加入與離開（F13）', () => {
     const a = lastState(P.S).players.find((p) => p.name === 'A');
     expect(a).toMatchObject({ status: 'left', score: 2 });
   });
+
+  it('永久離開的人用原姓名回來會被拒絕，主機不會收到接回請求', async () => {
+    const { host, players: P, url } = await lobby();
+    await startVote(host);
+    await ask(P.A.s, 'leave', {}); await sleep(30);
+    let asked = false;
+    host.on('rejoinRequest', () => { asked = true; });
+    const back = track(connect(url, { forceNew: true }));
+    back.emit('join', { name: 'A' });
+    expect(await once(back, 'joinError')).toMatchObject({ error: 'leftForGood' });
+    const byToken = track(connect(url, { forceNew: true }));
+    byToken.emit('join', { token: P.A.joined.token });
+    expect(await once(byToken, 'joinError')).toMatchObject({ error: 'leftForGood' });
+    await sleep(30);
+    expect(asked).toBe(false);
+  });
 });
 
 describe('匯出（F12）', () => {

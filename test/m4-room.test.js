@@ -21,24 +21,31 @@ describe('room — 中途加入與離開（F13）', () => {
     expect(find(room, 'B').status).toBe('active');
   });
 
-  it('遊戲中離開：標為 left、離線，分數保留，名字仍佔用', () => {
+  it('遊戲中離開：標為 left、離線，分數保留，名字仍佔用且不能用姓名接回', () => {
     const room = createRoom();
     const a = room.join('A').player; room.join('B');
     room.setPhase('story'); room.addScore(a.id, 7);
     expect(room.leave(a.id).ok).toBe(true);
     expect(find(room, 'A')).toMatchObject({ status: 'left', score: 7, connected: false });
-    expect(room.join('A')).toMatchObject({ ok: false, error: 'needsApproval' });
+    expect(room.join('A')).toMatchObject({ ok: false, error: 'leftForGood' });
   });
 
-  it('left 的人被接回後變成 queued（下一回合才加入）；用 token 也一樣', () => {
+  it('永久離開的人不能再接回：主機同意或舊 token 都不行', () => {
     const room = createRoom();
     const a = room.join('A').player; room.join('B');
     room.setPhase('story');
     room.leave(a.id);
-    const claimed = room.claim(a.id).player;
-    expect(claimed.status).toBe('queued');
-    room.leave(a.id);
-    expect(room.rejoinByToken(claimed.token).player.status).toBe('queued');
+    expect(room.claim(a.id)).toMatchObject({ ok: false, error: 'leftForGood' });
+    expect(room.rejoinByToken(a.token)).toMatchObject({ ok: false, error: 'leftForGood' });
+    expect(find(room, 'A')).toMatchObject({ status: 'left', connected: false });
+  });
+
+  it('開新局後，離開的人的名字可以重新加入', () => {
+    const room = createRoom();
+    const a = room.join('A').player; room.join('B');
+    room.setPhase('ended'); room.leave(a.id);
+    room.resetForNewGame();
+    expect(room.join('A')).toMatchObject({ ok: true, player: { status: 'active', score: 0 } });
   });
 
   it('大廳時離開＝直接移除，座位重新編號', () => {
